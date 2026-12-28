@@ -86,9 +86,10 @@ public final class Sniffer {
             open.put(f.hdr, a);
             return null;
         } else if (type == 2) {
+            // 첫 프레임을 놓쳤어도 OBD 헤더의 이어짐 프레임이면 버스가 아직 OBD 통신 중이다.
+            if (isObdHeader(f.hdr)) activity = true;
             Asm a = open.get(f.hdr);
             if (a == null) return null;
-            activity = true;
             if ((p & 15) != a.seq) {
                 open.remove(f.hdr);
                 return null;

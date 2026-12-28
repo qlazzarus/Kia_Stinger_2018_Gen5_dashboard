@@ -7,7 +7,7 @@
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
 - 현재 릴리스: **v2.1 (versionCode 12)** — [`dashboard.apk`](dashboard.apk)
 - APK SHA-256: `F86620B9115FBEFF58478FABB6C416FB0B0FF26C34AE96E01F3339C038F9019A`
-- CoreTest: **533 checks, 0 failed** (PC 계산 시험, double-obd 브랜치 소스 기준) — 응답 혼입·엿듣기(Sniffer)·전환 규칙(SniffGate) 시험 추가
+- CoreTest: **535 checks, 0 failed** (PC 계산 시험, double-obd 브랜치 소스 기준) — 응답 혼입·엿듣기(Sniffer)·전환 규칙(SniffGate) 시험 추가
   (릴리스 APK `dashboard.apk`는 v2.1 그대로이며, ATMA 엿듣기 실행부는 아직 앱에 연결하지 않았습니다)
 
 ## 구성
@@ -25,7 +25,7 @@ apps/
 │  │  └─ com/stinger/dashboard/
 │  │     ├─ core/             Android 비의존 계산 로직 (Items, Model, Obd, Poll, Elm, Sniffer, SniffGate 등)
 │  │     └─ *.java            화면·서비스·OBD/USB 연결·기록
-│  ├─ test/CoreTest.java      PC 계산 시험 (533 checks)
+│  ├─ test/CoreTest.java      PC 계산 시험 (535 checks)
 │  ├─ test/LogReplay.java     sig_*.csv OBD 원문 재생 시험
 │  ├─ res/ assets/            리소스, 스팅어 엠블럼, MIT 고지
 │  ├─ pc/ fake/               pctest용 Android 스텁과 가짜 Micom

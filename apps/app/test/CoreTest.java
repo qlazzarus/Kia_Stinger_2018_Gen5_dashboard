@@ -785,6 +785,8 @@ public class CoreTest {
         is("sniff activityLine req", true, Sniffer.activityLine("7E002010C0000000000"));
         is("sniff activityLine car", false, Sniffer.activityLine("545E0001A0080000000"));
         is("sniff activityLine cf", true, Sniffer.activityLine("7E821F8001A37298E49"));
+        is("sniff orphan cf no msg", null, se.feed("7E821F8001A37298E49", 5020));
+        is("sniff orphan cf activity", true, se.activity());
 
         // 이어짐 번호가 틀리면 버리고, 새 첫 프레임부터 다시 맞춘다
         Sniffer sq = new Sniffer();
