@@ -19,6 +19,8 @@ public final class Poll {
     private static final class Track {
         long due;
         int fails;
+        /** 부정 응답(7F)이 확인된 횟수. 남의 응답이 섞여 한 번 거절된 것과 구분하려고 2번 연속이어야 미지원으로 본다. */
+        int refused;
         boolean never;
     }
 
@@ -86,14 +88,20 @@ public final class Poll {
     public void done(Obd.Req r, int state, long now) {
         Track t = of(r);
         if (state == Elm.OK) {
-            t.fails = miss = 0;
+            t.fails = t.refused = miss = 0;
             t.due = now + (r.fast() ? FAST_GAP_MS : r.every);
             return;
         }
         if (state == Elm.REFUSED) {
-            // 거절도 차가 한 답이다
+            // 다른 진단기의 7F 응답이 섞였을 수 있어 한 번은 더 물어 보고, 두 번 연속이면 미지원으로 본다.
             miss = 0;
-            t.never = true;
+            t.refused++;
+            if (t.refused >= 2) {
+                t.never = true;
+            } else {
+                t.fails = 0;
+                t.due = now + BACK_MS;
+            }
             return;
         }
         miss++;

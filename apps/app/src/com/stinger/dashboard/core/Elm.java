@@ -161,15 +161,17 @@ public final class Elm {
         return d;
     }
 
-    /** 어댑터가 준 글자를 풀어 물어본 값을 찾는다. 여러 줄로 온 답은 순서를 확인하며 잇는다. */
+    /** 어댑터가 준 글자를 풀어 물어본 값을 찾는다. 여러 줄로 온 답은 순서를 확인하며 잇는다.
+     *  같은 OBD 버스에 다른 진단기가 있으면 남의 응답(특히 멀티프레임)이 섞여 들어올 수 있다.
+     *  첫 프레임의 서비스·번호가 이 요청의 응답(양성 41/62 또는 부정 7F)과 다르면 그 응답이 끝날 때까지 무시한다. */
     public static Reply parse(String s, Obd.Req q) {
         Reply r = new Reply();
         r.raw = clean(s);
         String rx = hex3(q.hdr + 8);
         byte[] buf = null;
         int n = 0, seq = 0;
-        boolean bad = false, bus = false;
-        for (String x : s.toUpperCase(java.util.Locale.US).split("[\\r\\n]+")) {
+        boolean bad = false, bus = false, foreignOpen = false;
+        for (String x : s.toUpperCase(java.util.Locale.US).split("[\r\n]+")) {
             String t = x.replaceAll("[^\\x21-\\x7e]", "");
             byte[] d = line(t, rx);
             if (d == null) {
@@ -192,11 +194,21 @@ public final class Elm {
                     bad = true;
                     continue;
                 }
+                // 다른 진단기의 멀티프레임 응답이면 우리 버퍼를 건드리지 않고 버린다.
+                if (!headMatches(q, d)) {
+                    foreignOpen = true;
+                    buf = null;
+                    continue;
+                }
+                foreignOpen = false;
                 buf = new byte[len];
                 n = 6;
                 seq = 1;
                 System.arraycopy(d, 2, buf, 0, 6);
+                continue;
             } else if (p >> 4 == 2) {
+                // 버린 다른 응답의 이어짐은 무시한다.
+                if (foreignOpen) continue;
                 if (buf == null) continue;
                 if ((p & 15) != seq) {
                     buf = null;
@@ -211,6 +223,8 @@ public final class Elm {
                     m = buf;
                     buf = null;
                 }
+            } else {
+                continue;
             }
             if (m == null) continue;
             if (m.length >= 3 && (m[0] & 255) == 0x7f && (m[1] & 255) == q.sid) {
@@ -231,5 +245,15 @@ public final class Elm {
         if (r.state == NONE && (bad || buf != null)) r.state = BAD;
         else if (r.state == NONE && bus) r.state = BUS;
         return r;
+    }
+
+    /** 멀티프레임 첫 프레임(b[0]=PCI, b[1]=길이, b[2..7]=첫 6바이트)이 이 요청의 응답인지. */
+    static boolean headMatches(Obd.Req q, byte[] d) {
+        if (d.length < 8) return false;
+        int b0 = d[2] & 255;
+        if (b0 == 0x7f) return (d[3] & 255) == q.sid;
+        if (b0 != q.sid + 0x40) return false;
+        if (q.sid == 1) return (d[3] & 255) == q.id;
+        return ((d[3] & 255) << 8 | (d[4] & 255)) == q.id;
     }
 }

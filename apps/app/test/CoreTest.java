@@ -684,8 +684,23 @@ public class CoreTest {
         p.done(slow, Elm.REFUSED, 500);
         Set<Integer> cool = new HashSet<Integer>();
         cool.add(Obd.COOL);
+        is("refused retried once", Obd.COOL, p.next(cool, 3000).key);
+        p.done(slow, Elm.REFUSED, 3000);
         is("refused not asked again", null, p.next(cool, 100000));
         is("one refused", 1, p.refused());
+
+        // 다른 진단기 응답이 섞인 원문에서 이 요청의 응답만 뽑는다 (double-obd).
+        String foreign = "7E8100A62ED29112233\r7E82144556677\r";
+        r = Elm.parse(foreign + "7E803410567\r", Obd.get(Obd.COOL));
+        is("mixed foreign first state", Elm.OK, r.state);
+        is("mixed foreign first bytes", "67", hex(r.d));
+        r = Elm.parse(foreign + dpf, Obd.get(Obd.DPF));
+        is("mixed foreign multi state", Elm.OK, r.state);
+        eq("mixed foreign multi len", 75, r.d.length);
+        eq("mixed foreign multi AF", 0, r.d[31] & 255);
+        r = Elm.parse("7E82144556677\r" + dpf, Obd.get(Obd.DPF));
+        is("orphan tail ignored state", Elm.OK, r.state);
+        eq("orphan tail ignored len", 75, r.d.length);
     }
 
     static String hex(byte[] d) {
