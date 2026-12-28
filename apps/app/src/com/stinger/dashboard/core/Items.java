@@ -4,10 +4,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 값 40개의 목록과 처음 식.
+ * 값 51개의 목록과 처음 식.
  * 식의 출처: i30-pd-dashboard의 신호 환산식(MIT), 내비 펌웨어의 com.lge.ivi.message 클래스, opendbc,
  * 그리고 스팅어 2.2 디젤에서 Torque Pro로 확인한 Stinger2018_D22_TorquePIDs.csv.
- * OBD 출처가 앞에 있고, OBD가 없거나 응답이 없으면 뒤의 CAN 출처를 쓴다.
+ * 내비 메시지 0x84xx·0x86xx는 실차에서 확인했으므로 앞(기본)에 둔다.
+ * 0x88xx를 거쳐 오는 CAN 신호(0x316·0x329·0x492…)는 이 차에서 한 번도 온 적이 없고 환산식도 확인하지 못해,
+ * v3.0부터 OBD 뒤의 대체 출처로 둔다. 실차에서 OBD 값과 비교해 맞은 항목만 앞으로 옮긴다.
  */
 public final class Items {
     /** 내비 제어기가 0.5초마다 보내는 상태(PERIODIC_AVN_STATUS): b1의 맨 위 비트가 발전기(엔진), b3이 km/h 속도. */
@@ -17,11 +19,22 @@ public final class Items {
     public static final int[][] LG = {
         {0x8861, 0x316}, {0x8862, 0x329}, {0x8863, 0x545}, {0x8864, 0x547}, {0x8866, 0x492}, {0x8867, 0x200}, {0x8874, 0x111}, {0x8875, 0x112},
         {0x885C, 0x593}, {0x8860, 0x549}, {0x84D6, 0x5D7}, {0x84D5, 0x84D5}, {0x84D7, 0x84D7}, {0x84ED, 0x84ED},
-        {AVN, AVN}, {0x8611, 0x8611}};
+        {0x84FA, 0x84FA}, {AVN, AVN}, {0x8611, 0x8611}};
+
+    /**
+     * 이 차의 내비가 원래 보내지 않는 신호. 앞의 6개는 제어기(MICOM) 게이트가 닫혀 있고,
+     * 뒤의 4개는 게이트 목록에도 없는데 실차 로그에서 한 번도 오지 않았다. 고장으로 세지 않는다.
+     */
+    static final int[] ABSENT = {0x316, 0x329, 0x492, 0x200, 0x111, 0x112, 0x545, 0x547, 0x549, 0x593};
+
+    public static boolean absent(int can) {
+        for (int c : ABSENT) if (c == can) return true;
+        return false;
+    }
 
     /** 값이 바뀔 때만 오는 신호. 제어기가 살아 있으면 마지막 값이 지금 값이다. */
     public static boolean onChange(int can) {
-        return can == 0x5D7 || can == 0x84D5 || can == 0x84D7 || can == 0x84ED;
+        return can == 0x5D7 || can == 0x84D5 || can == 0x84D7 || can == 0x84ED || can == 0x84FA;
     }
 
     /** 화면에는 쓰지 않고 기록만 하는 메시지. 엔진 신호가 안 올 때 다른 신호는 오는지 비교하는 데 쓴다. */
@@ -29,7 +42,7 @@ public final class Items {
         0x8850, 0x8851, 0x8852, 0x8853, 0x8854, 0x8855, 0x8856, 0x8857, 0x8858, 0x885A, 0x885D, 0x885E, 0x885F, 0x8865, 0x886D, 0x886E, 0x886F,
         0x8876, 0x8877, 0x8878, 0x8879, 0x887B, 0x887C};
 
-    public static final String[] GROUPS = {"주행", "연료", "DPF", "타이어", "배터리·기타"};
+    public static final String[] GROUPS = {"주행", "연료", "DPF", "타이어", "배터리·기타", "엔진"};
     public static final Item[][] BY_GROUP;
     public static final Map<String, Item> ALL = new LinkedHashMap<String, Item>();
     public static final double TANK = 60;
@@ -43,7 +56,10 @@ public final class Items {
             flow = Obd.get(Obd.FLOW), volt = Obd.get(Obd.VOLT),
             atf = Obd.get(Obd.ATF), soot = Obd.get(Obd.SOOT), dpf = Obd.get(Obd.DPF),
             since = Obd.get(Obd.SINCE), bat = Obd.get(Obd.BAT), tpms = Obd.get(Obd.TPMS_REQ), fuel = Obd.get(Obd.FUEL),
-            baro = Obd.get(Obd.BARO), baroStd = Obd.get(Obd.BARO_STD);
+            baro = Obd.get(Obd.BARO), baroStd = Obd.get(Obd.BARO_STD),
+            load = Obd.get(Obd.LOAD), oil = Obd.get(Obd.OIL), thr = Obd.get(Obd.THR), pedal = Obd.get(Obd.PEDAL),
+            rail = Obd.get(Obd.RAIL), inj = Obd.get(Obd.INJ), tq = Obd.get(Obd.TQ), egt = Obd.get(Obd.EGT),
+            turbo = Obd.get(Obd.TURBO), cat = Obd.get(Obd.CAT);
         String[] w = {"앞 왼쪽", "앞 오른쪽", "뒤 왼쪽", "뒤 오른쪽"};
         Item[] tyre = new Item[8];
         for (int i = 0; i < 4; i++) {
@@ -67,15 +83,19 @@ public final class Items {
                 num("atf", "미션오일", "°C", 0, -40, 170, false, Src.obd(atf, 13, Src.U8, 1, -40), Src.at(0x111, 4, Src.U8, 1, -40)),
                 num("boost", "부스트", "bar", 2, -1.1, 3, true,
                     Src.obdGauge(map, 0, Src.U8, 10, 0, "OBD 010B 흡기 매니폴드 절대압(kPa×10=hPa)에서 대기압을 빼고 bar로 바꿉니다."),
-                    Src.gauge(0x492, 1, Src.U8, 16.78, 256, "0x492a", "0x492 i30식"),
-                    Src.fixed(0x492, Src.F_BOOST, 1.322, 0, "0x492b", "0x492 LG식", true, "b2의 위 4비트와 b3을 이어서 읽습니다. i30식과 비교해 맞는 쪽을 씁니다.")),
+                    // 펌웨어(TmuEventPCanDataEMS19.parse)에서 CrEmsBstPre의 자리(데이터 2번의 위 4비트, 3번)는 확인했다. 곱하기 1.322는 미검증이다.
+                    Src.fixed(0x492, Src.F_BOOST, 1.322, 0, "0x492b", "0x492 LG식", true, "b2의 위 4비트와 b3을 이어서 읽습니다. 환산식은 실차에서 확인하지 않았습니다.")),
                 new Item("lock", "락업 클러치", "", 0, 0, 1, true, Item.SELECT,
                     Src.obd(atf, 22, Src.BIT4, 1, 0), Src.at(0x111, 7, Src.LO2, 1, 0)).labels("OFF", "ON", "ON인 값")
             }, {
                 num("flow", "순간 소모량", "L/h", 1, 0, 60, true, Src.obd(flow, 0, Src.BE16, .05, 0), Src.at(0x200, 0, Src.LE16, .04608, 0)),
                 num("used", "총소모량", "L", 1, 0, 99, true, Src.app(Src.A_USED, "순간 소모량을 더함", "시동을 건 뒤 순간 소모량을 계속 더합니다. 계기판과 다르면 순간 소모량의 곱하기를 고칩니다.")),
-                num("eco", "시동 후 연비", "km/L", 1, 0, 99.9, true, Src.app(Src.A_ECO, "거리 ÷ 총소모량", "시동 후 주행거리를 총소모량으로 나눕니다. 둘 중 하나가 없으면 —로 나옵니다."),
-                    Src.fixed(0x5D7, Src.F_AVG, .1, 0, "0x5D7", "계기판 평균", false, "계기판이 보내는 평균 연비입니다. 시동 후 기준인지 주유 후 기준인지는 실차에서 확인합니다.")),
+                // 앱 계산과 계기판 값은 정의가 다른 지표라 항목(CSV 열)을 나누고 서로 대체하지 않는다(v3.0).
+                num("eco", "시동 후 연비", "km/L", 1, 0, 99.9, true,
+                    Src.app(Src.A_ECO, "거리 ÷ 총소모량", "시동 후 주행거리를 총소모량으로 나눕니다. 소모량을 받지 못한 구간의 거리는 뺍니다. 둘 중 하나가 없으면 —로 나옵니다.")),
+                // 2026-12-28 실차 로그의 0x84D6 138건은 이 자리가 모두 0(값 없음)이었다.
+                num("avg", "계기판 평균 연비", "km/L", 1, 0, 99.9, false,
+                    Src.fixed(0x5D7, Src.F_AVG, .1, 0, "0x5D7", "계기판 평균", false, "계기판이 보내는 평균 연비 자리입니다. 지금까지 이 차에서는 늘 비어 있었습니다.")),
                 num("dist", "주행거리", "km", 1, 0, 9999, true, Src.app(Src.A_DIST, "누적 거리와 속도로 계산", "시동을 건 때의 누적 거리를 뺍니다. 1 km보다 작은 자리는 속도로 채웁니다.")),
                 new Item("time", "주행시간", "", 0, 0, 1e9, true, Item.TIME, Src.app(Src.A_TIME, "엔진이 켜진 뒤 시간", "시동을 건 때부터 셉니다. 신호 대기로 엔진이 잠깐 꺼져도 이어서 셉니다.")),
                 new Item("left", "남은 연료", "L", 0, 0, 99, false, Item.LEFT,
@@ -84,10 +104,13 @@ public final class Items {
                 num("dte", "주행 가능 거리", "km", 0, 0, 1500, false, Src.fixed(0x5D7, Src.F_DTE, 1, 0)),
                 num("odo", "누적 거리", "km", 0, 1, 999999, false, Src.fixed(0x5D7, Src.F_ODO_5D7, 1, 0), Src.fixed(0x84ED, Src.F_ODO_84ED, 1, 0))
             }, {
-                num("soot", "DPF 잔량", "g", 1, 0, 99, false, Src.obd(soot, 7, Src.U8, .38824, 0), Src.at(0x492, 4, Src.U8, .625, 0)),
+                // 0x492 데이터 4번(0x8866)은 펌웨어에서 엔진 오일 온도(CrEmsEngOilTemp)라서 v2.9에서 DPF 잔량의 CAN 후보를 뺐다.
+                num("soot", "DPF 잔량", "g", 1, 0, 99, false, Src.obd(soot, 7, Src.U8, .38824, 0)),
                 new Item("regen", "재생 여부", "", 0, 0, 1, false, Item.SELECT,
                     Src.obdFixed(dpf, Src.F_REGEN_TEMP, "OBD 22E0F1 (DPF 550°C 이상)", "OBD 22E0F1의 DPF 온도가 550°C 이상이면 재생 중으로 봅니다."),
-                    Src.at(0x492, 5, Src.LO2, 1, 0)).labels("재생 안 함", "재생 중", "재생인 값"),
+                    // 0x492 데이터 5번의 하위 2비트는 펌웨어 이름이 DpfLampStat(경고등)이고 1=재생 중은 i30식 가정이다.
+                    // 틀리면 재생 기록이 바뀌므로 자동으로 넘어가지 않고, 직접 골랐을 때만 쓴다.
+                    Src.at(0x492, 5, Src.LO2, 1, 0).manual()).labels("재생 안 함", "재생 중", "재생인 값"),
                 new Item("km", "재생 후 주행", "km", 0, 0, 9999, false, Item.SINCE,
                     Src.obd(since, 45, Src.BE24, .256, 0),
                     Src.app(Src.A_SINCE, "누적 거리에서 계산", "마지막 재생이 끝난 때의 누적 거리를 빼서 구합니다. Torque에서 본 거리를 넣으면 거기서부터 이어서 셉니다.")),
@@ -107,7 +130,29 @@ public final class Items {
                 num("bh", "배터리 수명", "%", 0, 1, 100, false, Src.obd(bat, 10, Src.U8, 1, 0), Src.at(0x549, 6, Src.LO7, 1, 0)),
                 num("bc", "배터리 용량", "Ah", 0, 0, 200, false, Src.obd(bat, 20, Src.U8, 1, 0)),
                 num("baro", "대기압", "hPa", 0, 600, 1100, false, Src.obd(baroStd, 0, Src.U8, 10, 0), Src.obd(baro, 9, Src.U8, 13.72549, 0), Src.at(0x545, 0, Src.HI5, 14.3076, 611.92)),
-                num("out", "외기온", "°C", 0, -40, 85, false, Src.at(0x84D5, 0, Src.U8, 1, -40))
+                num("out", "외기온", "°C", 0, -40, 85, false, Src.at(0x84D5, 0, Src.U8, 1, -40)),
+                // 드라이브 모드: 내비로 들어오는 0x84FA(GwHuPe00)의 모드 코드. 바이트7 상위 니블(drivingModeStateNew).
+                // 실차에서 모드를 바꿔 가며 코드↔이름(컴포트·스포츠·스마트·에코·커스텀)을 확정해야 한다. 미검증.
+                num("drive", "드라이브 모드", "", 0, 0, 15, false, Src.at(0x84FA, 7, Src.HI4, 1, 0))
+            },
+            {
+                // 엔진 OBD 표준 PID(v2.8). 2018 스팅어 2.2 디젤의 지원 비트맵에 지원으로 나온 값들.
+                // 응답에서 서비스·번호(41 PID)를 뺀 데이터 기준. 실차 응답은 다음 주행 로그로 확인한다.
+                num("load", "엔진 부하", "%", 0, 0, 100, true, Src.obd(load, 0, Src.U8, 100.0 / 255, 0)),          // 0104
+                // 엔진 오일의 대체 출처: 0x492(0x8866) 데이터 4번(CrEmsEngOilTemp). 자리는 펌웨어로 확인했고 ×0.75−40은 미검증이다.
+                num("oil", "엔진 오일", "°C", 0, -40, 215, false, Src.obd(oil, 0, Src.U8, 1, -40), Src.at(0x492, 4, Src.U8, .75, -40)), // 015C
+                num("thr", "스로틀 위치", "%", 0, 0, 100, false, Src.obd(thr, 0, Src.U8, 100.0 / 255, 0)),        // 0111
+                num("pedal", "가속 페달", "%", 0, 0, 100, false, Src.obd(pedal, 0, Src.U8, 100.0 / 255, 0)),      // 0149
+                // 0159: (A×256+B)×10 kPa → ×0.1 bar. 유휴 약 300 bar, 최대 약 1600~2000 bar
+                num("rail", "레일 압력", "bar", 1, 0, 2000, false, Src.obd(rail, 0, Src.BE16, 0.1, 0)),           // 0159
+                // 015D: (A×256+B)/128 − 210 °
+                num("inj", "분사 시점", "°", 1, -210, 302, false, Src.obd(inj, 0, Src.BE16, 1.0 / 128, -210)),   // 015D
+                num("tq", "엔진 토크", "%", 0, -125, 130, false, Src.obd(tq, 0, Src.U8, 1, -125)),                // 0162 (A−125)
+                num("cat", "촉매 온도", "°C", 0, -40, 1000, false, Src.obd(cat, 0, Src.BE16, 0.1, -40)),          // 013C
+                // 0178: b0=센서 지원 비트맵, b1..b2=센서1 (A×256+B)/10 − 40 °C
+                num("egt", "배기가스 온도", "°C", 0, -40, 1200, false, Src.obd(egt, 1, Src.BE16, 0.1, -40)),
+                // 0174: b0=터보 지원 비트맵, b1..b2=터보 A 회전수 (A×256+B)×10 rpm
+                num("turbo", "터보 회전수", "rpm", 0, 0, 250000, false, Src.obd(turbo, 1, Src.BE16, 10, 0))
             }
         };
         for (Item[] g : BY_GROUP) for (Item i : g) ALL.put(i.id, i);

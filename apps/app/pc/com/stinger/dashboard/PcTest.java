@@ -654,7 +654,7 @@ public final class PcTest {
         ok("range kept", "316".equals(text("dte")));
         ok("odometer kept", "213045".equals(text("odo")));
         ok("outside " + text("out"), "9".equals(text("out")));
-        ok("only the missing engine signals are listed " + core().missing(), !core().missing().contains(0x5D7) && !core().missing().contains(0x84D7) && core().missing().contains(0x316));
+        ok("signals this car never sends are not listed as missing " + core().missing(), !core().missing().contains(0x5D7) && !core().missing().contains(0x84D7) && !core().missing().contains(0x316));
         must("grp:4");
         draw("p_sig4");
         must("open:out");

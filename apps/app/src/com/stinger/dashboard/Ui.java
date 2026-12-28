@@ -28,13 +28,13 @@ import java.util.List;
 final class Ui {
     static final int W = 800, H = 425;
     private static final int DRIVE = 0, DPF = 1, ECO = 2, TYRE = 3, SIG = 4;
-    /** 신호 확인 화면 안의 그룹 번호(주행·연료·DPF·타이어·배터리·기타·연결). 탭 번호와 다르다. */
-    private static final int LINK = 5;
+    /** 신호 확인 화면 안의 그룹 번호(주행·연료·DPF·타이어·배터리·기타·엔진·연결). 탭 번호와 다르다. */
+    private static final int LINK = 6;
     private static final int[] TAB_W = {106, 206, 112, 188, 188};
     private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "2.6";
+    private static final String VERSION = "3.0";
 
     private final Core core;
     private final Model m;
@@ -700,7 +700,7 @@ final class Ui {
     }
 
     private void eco() {
-        double flow = m.shown("flow"), spd = m.shown("spd"), avg = m.shown("eco"), cost = m.cost(), dist = m.shown("dist");
+        double flow = m.shown("flow"), spd = m.shown("spd"), avg = m.shown("eco"), cost = m.cost(), dist = m.fuelKm();
         boolean fx = m.s.uiFx, none = Double.isNaN(flow) || Double.isNaN(spd), idle = !none && spd < .5, cut = !none && !idle && flow < .05, rg = m.shown("regen") > .5, can = m.parked();
         double v = none || idle || cut ? Double.NaN : Math.min(99.9, spd / flow);
         boolean good = !Double.isNaN(v) && !Double.isNaN(avg) && v >= avg;
@@ -910,8 +910,8 @@ final class Ui {
 
     private void signals() {
         boolean can = m.parked();
-        float w = (768 - 30) / 6f;
-        for (int i = 0; i < 6; i++) key(16 + i * (w + 6), 12, w, 48, "grp:" + i, i == LINK ? "연결" : Items.GROUPS[i], grp == i ? ON : 0);
+        float w = (768 - 36) / 7f;
+        for (int i = 0; i < 7; i++) key(16 + i * (w + 6), 12, w, 48, "grp:" + i, i == LINK ? "연결" : Items.GROUPS[i], grp == i ? ON : 0);
         if (grp == LINK) {
             link(can);
             return;
@@ -1031,6 +1031,8 @@ final class Ui {
         StringBuilder b = new StringBuilder();
         for (int c : miss) b.append(b.length() > 0 ? "  " : "").append("0x").append(Integer.toHexString(c).toUpperCase(java.util.Locale.US));
         String none = miss.isEmpty() ? "없음" : b.toString();
+        int abs = core.absent();
+        if (abs > 0) none += " (이 차에서 원래 안 오는 신호 " + abs + "개 제외)";
         float y = 94;
         String[] v = {core.link.up() ? "연결됨" : "▲ 연결하지 못함", core.arriving() + "종" + (core.everReceived() ? "" : " (한 번도 오지 않음)"), none, core.obd.status(),
             core.rec.files + "개 · " + Fmt.dec(core.rec.bytes / 1048576.0, 1) + " MB", driveState(core.drive), VERSION};

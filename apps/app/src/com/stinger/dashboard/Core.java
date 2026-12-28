@@ -216,7 +216,14 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
         return seen.size() > 0;
     }
 
-    /** 화면 값에 쓰는데 최근 5초 동안 오지 않은 신호. */
+    /** 고른 신호 가운데 이 차의 내비가 원래 보내지 않는 것의 수. 한 번이라도 왔으면 세지 않는다. */
+    int absent() {
+        int n = 0;
+        for (int[] m : Items.LG) if (Items.absent(m[1]) && model.frame(m[1]) == null && used(m[1])) n++;
+        return n;
+    }
+
+    /** 화면 값에 쓰는데 최근 5초 동안 오지 않은 신호. 원래 안 오는 신호는 absent()로 따로 센다. */
     ArrayList<Integer> missing() {
         long now = SystemClock.elapsedRealtime();
         ArrayList<Integer> a = new ArrayList<Integer>();
@@ -224,6 +231,7 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
             Model.Frame f = model.frame(m[1]);
             // 바뀔 때만 오는 신호는 아직 안 왔어도 빠진 것이 아니다
             if (Items.onChange(m[1]) && alive()) continue;
+            if (f == null && Items.absent(m[1])) continue;
             if ((f == null || now - f.t > 5000) && used(m[1])) a.add(m[1]);
         }
         return a;

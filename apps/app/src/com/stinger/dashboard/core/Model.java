@@ -78,7 +78,7 @@ public final class Model {
 
     public Properties save() {
         Properties p = new Properties();
-        p.setProperty("format", "4");
+        p.setProperty("format", "6");
         s.save(p);
         for (Map.Entry<String, Cfg> e : cfg.entrySet()) e.getValue().save(p, e.getKey());
         for (Maint m : maint) p.setProperty("m." + m.id, m.every + "|" + m.months + "|" + m.last + "|" + m.at);
@@ -88,7 +88,7 @@ public final class Model {
     public void load(Properties p) {
         s = State.load(p);
         for (Item i : Items.ALL.values()) cfg.put(i.id, Cfg.load(p, i));
-        if (!"4".equals(p.getProperty("format"))) migrate();
+        if (!"6".equals(p.getProperty("format"))) migrate();
         maint = Maint.all();
         for (Maint m : maint) {
             String v = p.getProperty("m." + m.id);
@@ -117,6 +117,9 @@ public final class Model {
      * 예전 저장 파일에서 손대지 않은 처음 출처는 새 기본 출처로 바꾼다.
      * 사용자가 확인했거나 값을 고친 항목은 그대로 둔다. 레버처럼 1.2에서 출처를 한 번 옮긴 것도 여기서 처리한다.
      * format 4(v1.7): 대기압 기본 출처가 22ED01에서 표준 0133으로 바뀐다.
+     * format 5(v2.9): 기본 출처가 OBD(블루투스/USB)에서 내비로 직접 들어오는 CAN 신호로 바뀐다
+     * (rpm·냉각수·미션오일·부스트·기어·락업·소모량·재생·흡기온·타이어압·배터리·대기압·엔진오일).
+     * format 6(v3.0): 위 항목의 기본 출처를 다시 OBD로 되돌린다. eco의 0x5D7은 별도 항목(avg)이 되어 앱 계산으로 돌아간다.
      */
     private void migrate() {
         for (Item i : Items.ALL.values()) {
@@ -170,6 +173,7 @@ public final class Model {
             case Src.LO4: return b & 15;
             case Src.LO2: return b & 3;
             case Src.HI5: return b >> 3;
+            case Src.HI4: return b >> 4;
             case Src.BIT4: return (b >> 4) & 1;
             default: return b;
         }
@@ -237,7 +241,7 @@ public final class Model {
             if (i.id.equals("boost")) return raw == 0;
             return false;
         }
-        if (i.id.equals("cool") || i.id.equals("boost")) return raw == 0 || raw == 255;
+        if (i.id.equals("cool") || i.id.equals("boost") || i.id.equals("oil")) return raw == 0 || raw == 255;
         if (i.id.equals("regen")) return raw == 3 && c.on != 3;
         if (i.id.equals("flow") || i.id.equals("rpm")) return raw == 0xffff;
         if (i.id.startsWith("tp")) return (d[1] & 7) != 1 || (d[1] >> 3 & 3) > 2 || raw == 255;
@@ -268,20 +272,22 @@ public final class Model {
 
     public Val calc(Item i, Cfg c) {
         Val v = calcOne(i, c);
-        if (!Double.isNaN(v.value)) return v;
         Src q = i.find(c.src);
+        // 처음 식으로 읽은 값이 나올 수 없는 값이면 그 출처를 믿지 않는다. 사용자가 고친 식이면 고친 결과를 그대로 보여 준다.
+        boolean odd = q != null && odd(i, v.value) && c.same(Cfg.fromSrc(i, q));
+        if (!Double.isNaN(v.value) && !odd) return v;
         if (q == null) return v;
         // 고른 출처가 없거나 오래됐거나 값이 무효(센티널)면 다른 출처의 처음 식으로 한 번 더 본다.
         // OBD 어댑터가 없거나 1차 요청이 거절/무응답/무효값이면 2차 출처가, OBD가 없으면 예전 CAN 값이 보이게 하려는 것이다.
         Model.Frame f = frames.get(q.can);
         boolean missing = q.type == Src.APP || q.type == Src.DIAG || f == null
             || age(q.can, f) > limit(i, q);
-        if (!missing && v.raw >= 0) return v;
+        if (!missing && v.raw >= 0 && !odd) return v;
         for (Src s : i.src) {
-            if (s == q || s.type == Src.DIAG) continue;
+            if (s == q || s.type == Src.DIAG || s.manual) continue;
             if (s.type == Src.APP && q.type == Src.APP) continue;
             Val w = calcOne(i, Cfg.fromSrc(i, s));
-            if (!Double.isNaN(w.value)) return w;
+            if (!Double.isNaN(w.value) && !odd(i, w.value)) return w;
         }
         return v;
     }
@@ -390,12 +396,18 @@ public final class Model {
         return s.tripKm + (s.tripOdo >= 0 && !Double.isNaN(shown("odo")) ? Math.min(1, s.tickKm) : s.tickKm);
     }
 
+    /** 소모량을 받는 동안 달린 거리. 어댑터가 늦게 붙거나 끊긴 구간, 엿듣는 동안 015E가 없던 구간은 뺀다. */
+    public double fuelKm() {
+        double d = dist();
+        return Double.isNaN(d) ? d : Math.max(0, d - s.gapKm);
+    }
+
     private double app(int fn) {
         switch (fn) {
             case Src.A_USED: return used();
             case Src.A_DIST: return dist();
             case Src.A_ECO: {
-                double u = used(), d = dist();
+                double u = used(), d = fuelKm();
                 return u >= .005 && d >= .1 ? d / u : Double.NaN;
             }
             case Src.A_TIME: return s.trip && engineAlive() ? s.tripMs : Double.NaN;
@@ -472,7 +484,7 @@ public final class Model {
         now = Math.max(now, t);
         if (can == Obd.FUEL) fuelSample(data, t);
         Item flow = Items.ALL.get("flow"), spd = Items.ALL.get("spd"), odo = Items.ALL.get("odo");
-        if (uses(flow, can)) {
+        if (uses(flow, can) && current(flow, can)) {
             Val v = calcOne(flow, cfgFor(flow, can));
             Cfg fc = cfg.get("flow");
             boolean ok = v.raw >= 0 && !odd(flow, v.value);
@@ -535,6 +547,12 @@ public final class Model {
         return false;
     }
 
+    /** 같은 값을 주는 출처가 둘 다 올 때, 화면에 쓰는 쪽만 쌓는다. 둘을 섞으면 확인 안 된 식의 값이 총소모량에 들어간다. */
+    private boolean current(Item i, int can) {
+        Val v = calc(i, cfg.get(i.id));
+        return Double.isNaN(v.value) || v.src == null || v.src.can == can;
+    }
+
     /** 받은 신호 번호에 맞는 설정. 고른 출처면 사용자가 고친 값을, 다른 출처면 그 출처의 처음 식을 쓴다. */
     private Cfg cfgFor(Item i, int can) {
         Cfg c = cfg.get(i.id);
@@ -547,7 +565,11 @@ public final class Model {
     /** 앞 신호의 값이 이번 신호까지 이어진 것으로 보고 더한다. */
     private void addFlow(long t) {
         long dt = t - flowT;
-        if (flowT < 0 || dt <= 0 || dt > FAST_MS || Double.isNaN(flowRaw)) return;
+        if (flowT >= 0 && dt <= 0) return;
+        boolean gap = flowT < 0 || dt > FAST_MS || Double.isNaN(flowRaw);
+        if (gap && s.trip && !s.ended) s.gapKm += s.pendKm;
+        s.pendKm = 0;
+        if (gap) return;
         double h = dt / 3.6e6;
         s.lifeRaw += flowRaw * h;
         s.lifeH += h;
@@ -563,7 +585,10 @@ public final class Model {
         long dt = t - spdT;
         if (spdT < 0 || dt <= 0 || dt > FAST_MS || Double.isNaN(spdV)) return;
         double h = dt / 3.6e6;
-        if (s.trip && !s.ended) s.tickKm += spdV * h;
+        if (s.trip && !s.ended) {
+            s.tickKm += spdV * h;
+            s.pendKm += spdV * h;
+        }
         binKm += spdV * h;
         binSpdH += h;
     }
@@ -592,7 +617,7 @@ public final class Model {
     private void startTrip(long t) {
         s.trip = true;
         s.ended = false;
-        s.offMs = s.tripMs = s.tripRaw = s.tripH = s.tripKm = s.tickKm = 0;
+        s.offMs = s.tripMs = s.tripRaw = s.tripH = s.tripKm = s.tickKm = s.gapKm = s.pendKm = 0;
         s.ticked = false;
         double o = shown("odo");
         s.tripOdo = Double.isNaN(o) ? -1 : (int) Math.round(o);

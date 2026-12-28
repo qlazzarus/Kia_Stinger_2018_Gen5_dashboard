@@ -163,6 +163,8 @@ public class FakeMicom extends Binder {
         int o = (int) km;
         boolean d = spd > 0, car = c[0].equals("car"), ems = !car && (!c[0].equals("noems") || asked);
         if (n % 5 == 0) send(0x8610, 0, 5, rpm > 0 ? 0xC4 : 0x44, d ? 3 : 0x43, spd, 0, 7, 0x76 - n % 3, 7, 0x6D, 0x0B, n & 31);
+        // 드라이브 모드 프레임(0x84FA). 바이트7 상위 니블 = 모드 코드. 실차 정차 캡처대로 6=0x01, 7=0x50(코드 5).
+        if (n % 20 == 1) send(0x84FA, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x50);
         if (sentD != (d ? 1 : 0)) {
             sentD = d ? 1 : 0;
             send(0x84D7, 0, d ? 0x15 : 0x10, 1, 3, 0, 0, 0, 0x20, 0);

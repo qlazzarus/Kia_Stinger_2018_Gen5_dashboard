@@ -19,6 +19,11 @@ public final class Obd {
         SINCE = 0x220000 | 0xED03, BAT = 0x220000 | 0xED27, TPMS_REQ = 0x220000 | 0xC00B,
         FUEL = 0x220000 | 0xB002, BARO = 0x220000 | 0xED01;
 
+    /** 엔진 OBD 표준 PID(v2.8). 지원 비트맵(0100/0120/0140/0160)에 지원으로 나온 값 중 화면·기록에 쓰는 것. */
+    public static final int LOAD = 0x10000 | 0x04, THR = 0x10000 | 0x11, PEDAL = 0x10000 | 0x49,
+        RAIL = 0x10000 | 0x59, OIL = 0x10000 | 0x5C, INJ = 0x10000 | 0x5D,
+        TQ = 0x10000 | 0x62, TURBO = 0x10000 | 0x74, EGT = 0x10000 | 0x78, CAT = 0x10000 | 0x3C;
+
     public static final class Req {
         public final int key, hdr, sid, id;
         public final String cmd;
@@ -79,9 +84,23 @@ public final class Obd {
         add(H_CLU, 0x22, 0xB002, false, 60000);  // 연료 잔량
         add(H_ECM, 0x22, 0xED01, false, 60000);  // 대기압 대체
         add(H_ECM, 0x01, 0x42, false, 30000);    // 제어기 전압(배터리 전압 대체)
+
+        // 엔진 OBD 표준 PID(v2.8). 2018 스팅어 2.2 디젤의 지원 비트맵(0100 983BA013, 0120 B819A011,
+        // 0140 CCD3009D, 0160 EFFFFFF3)에 지원으로 나온 것 중 화면·기록에 쓸 값만 골랐다.
+        // 엔진 부하만 빠른 순환에 넣고(부스트·MAF처럼 빨리 변함) 나머지는 느린 요청으로 둔다.
+        add(H_ECM, 0x01, 0x04, true, 0);       // 엔진 부하 % (A×100/255)
+        add(H_ECM, 0x01, 0x11, false, 30000);  // 스로틀 위치 %
+        add(H_ECM, 0x01, 0x49, false, 30000);  // 가속 페달 %
+        add(H_ECM, 0x01, 0x59, false, 15000);  // 연료 레일 압력 kPa
+        add(H_ECM, 0x01, 0x5C, false, 30000);  // 엔진 오일 온도
+        add(H_ECM, 0x01, 0x5D, false, 60000);  // 분사 시점
+        add(H_ECM, 0x01, 0x62, false, 30000);  // 실제 엔진 토크 %
+        add(H_ECM, 0x01, 0x74, false, 30000);  // 터보 회전수 (A)
+        add(H_ECM, 0x01, 0x78, false, 30000);  // 배기가스 온도 (뱅크1 센서1)
+        add(H_ECM, 0x01, 0x3C, false, 60000);  // 촉매 온도 (뱅크1 센서1)
     }
 
-    /** 표준 PID 지원 비트맵을 묻는 요청(0100~0160). 쓰는 표준 PID가 0x69까지라 여기까지만 묻는다. */
+    /** 표준 PID 지원 비트맵을 묻는 요청(0100~0160). 쓰는 표준 PID가 0x78까지라 여기(0160)까지 묻는다. */
     public static final int[] SUPPORT_BASES = {0x00, 0x20, 0x40, 0x60};
 
     public static Req supportProbe(int base) {

@@ -10,6 +10,8 @@ public final class State {
     public double offMs, tripMs, tripRaw, tripH, tripKm, tickKm;
     public int tripOdo = -1;
     public boolean ticked;
+    /** 이번 주행에서 소모량을 받지 못한 채 달린 거리(km)와, 마지막 소모량 신호 뒤로 달린 거리. 시동 후 연비에서 뺀다. */
+    public double gapKm, pendKm;
 
     // 지금까지 쓴 연료 전체와, 연료량을 넣은 때의 값
     public double lifeRaw, lifeH, leftBase = Double.NaN, leftRaw, leftH;
@@ -43,6 +45,7 @@ public final class State {
 
     public void save(Properties p) {
         p.setProperty("trip", trip + "|" + ended + "|" + alive + "|" + offMs + "|" + tripMs + "|" + tripRaw + "|" + tripH + "|" + tripKm + "|" + tickKm + "|" + tripOdo + "|" + ticked);
+        p.setProperty("gap", gapKm + "|" + pendKm);
         p.setProperty("life", lifeRaw + "|" + lifeH + "|" + leftBase + "|" + leftRaw + "|" + leftH);
         p.setProperty("odo", "" + lastOdo);
         p.setProperty("regen", regenOn + "|" + regenMs + "|" + regenFrom + "|" + startG + "|" + regenOdo);
@@ -73,6 +76,14 @@ public final class State {
             n.tripOdo = Integer.parseInt(a[9]);
             n.ticked = Boolean.parseBoolean(a[10]);
             s = n;
+        } catch (RuntimeException e) {
+            // 처음 값으로 둔다
+        }
+        try {
+            String[] a = part(p, "gap", 2);
+            double g = num(a[0]), w = num(a[1]);
+            s.gapKm = g;
+            s.pendKm = w;
         } catch (RuntimeException e) {
             // 처음 값으로 둔다
         }

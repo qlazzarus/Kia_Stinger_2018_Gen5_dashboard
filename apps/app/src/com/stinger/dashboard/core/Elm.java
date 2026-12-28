@@ -156,23 +156,20 @@ public final class Elm {
     }
 
     /** ATMA(monitor all)로 들어가 다른 진단기의 OBD 통신을 엿듣는다. 우리 요청과 흐름 제어는 멈춘다.
-     *  블루투스가 주력이라 버스 전체를 다 받으면 느려지므로 OBD 진단 헤더(7E0~7EF)만 받는다.
-     *  돌려주는 값은 실제로 걸린 수신 필터("7EX", "7E8", "ALL")다. */
-    public String monitorStart() throws IOException {
+     *  블루투스가 주력이라 버스 전체를 다 받으면 넘치므로 OBD 진단 헤더(7E0~7EF)만, narrow면 ECM 응답(7E8)만 받는다.
+     *  돌려주는 값은 실제로 걸린 수신 필터("7EX", "7E8")다. 둘 다 거절하면 전체 수신으로 물러나지 않고 IOException을 낸다(v3.0). */
+    public String monitorStart(boolean narrow) throws IOException {
         while (pipe.read(0) >= 0) continue;
         // 다른 진단기의 멀티프레임 통신에 우리가 흐름 제어를 보내지 않게 한다
         if (ok("ATCFC0")) fcOff = true;
         // 이전 요청의 수신 주소 필터(ATCRA7Ex)를 바꾼다. 7EX는 7E0~7EF(ECM·TCU 요청/응답)만 받는다.
-        // X 와일드카드를 모르는 어댑터는 7E8(ECM 응답)만, 그것도 안 되면 전체 수신으로 물러난다.
-        String filter;
-        if (ok("ATCRA7EX")) filter = "7EX";
-        else if (ok("ATCRA7E8")) filter = "7E8";
-        else {
-            if (!ok("ATCRA")) ok("ATAR");
-            filter = "ALL";
-        }
+        // X 와일드카드를 모르는 어댑터는 7E8(ECM 응답)만 받는다.
         hdr = -1;
         fcSet = false;
+        String filter;
+        if (!narrow && ok("ATCRA7EX")) filter = "7EX";
+        else if (ok("ATCRA7E8")) filter = "7E8";
+        else throw new IOException("수신 필터를 받아들이지 않음");
         monBuf.setLength(0);
         monitor = true;
         pipe.write("ATMA\r".getBytes("US-ASCII"));
@@ -222,6 +219,12 @@ public final class Elm {
 
     /** 엿듣기를 멈추고 평소 요청 모드로 돌아간다. 다음 ask()가 헤더·필터·흐름 제어를 다시 세운다. */
     public void monitorStop() throws IOException {
+        // 이미 스스로 끝나 '>'가 와 있으면 '\r'를 보내지 않는다. ELM327은 '\r'만 받으면 앞 명령(ATMA)을 되풀이한다
+        for (int k = 0; monitor && k < LONG; k++) {
+            int c = pipe.read(0);
+            if (c < 0) break;
+            if (c == '>') monitor = false;
+        }
         if (monitor) {
             // ATMA는 아무 글자나 보내면 멈추고 '>'를 보낸다
             pipe.write("\r".getBytes("US-ASCII"));

@@ -8,9 +8,9 @@ public final class Src {
     /** 읽는 방법 이름. 저장 파일에 이 순서 번호가 들어가므로 순서를 바꾸지 않는다. 뒤에 붙이는 것은 괜찮다. */
     public static final String[][] READ = {
         {"전체", "1바이트"}, {"이어서", "2바이트"}, {"아래", "7비트"}, {"아래", "4비트"}, {"아래", "2비트"}, {"위", "5비트"},
-        {"이어서", "2바이트(빅)"}, {"이어서", "3바이트(빅)"}, {"위", "4비트"}
+        {"이어서", "2바이트(빅)"}, {"이어서", "3바이트(빅)"}, {"위", "4비트"}, {"위", "상위4비트"}
     };
-    public static final int U8 = 0, LE16 = 1, LO7 = 2, LO4 = 3, LO2 = 4, HI5 = 5, BE16 = 6, BE24 = 7, BIT4 = 8;
+    public static final int U8 = 0, LE16 = 1, LO7 = 2, LO4 = 3, LO2 = 4, HI5 = 5, BE16 = 6, BE24 = 7, BIT4 = 8, HI4 = 9;
 
     // FIXED
     public static final int F_BOOST = 0, F_AVG = 1, F_DTE = 2, F_ODO_5D7 = 3, F_ODO_84ED = 4, F_BV = 5, F_BA = 6, F_BS = 7, F_BT = 8,
@@ -27,6 +27,8 @@ public final class Src {
     public final boolean gauge;
     /** LEVER: 이곳에서 읽을 때의 P, R, N, D 원본 값. 없으면 Cfg의 기본값을 쓴다. */
     public int[] map;
+    /** 뜻이 확인되지 않아, 사용자가 직접 골랐을 때만 쓰고 대체 출처로는 쓰지 않는다. */
+    public boolean manual;
 
     private Src(int type, String key, String label, int can, int at, int rd, int fn, double mul, double add, boolean gauge, String text) {
         this.type = type;
@@ -93,6 +95,11 @@ public final class Src {
 
     Src map(int... v) {
         this.map = v;
+        return this;
+    }
+
+    Src manual() {
+        this.manual = true;
         return this;
     }
 

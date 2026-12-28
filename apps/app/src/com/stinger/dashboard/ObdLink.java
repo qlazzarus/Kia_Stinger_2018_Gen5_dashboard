@@ -18,6 +18,7 @@ import com.stinger.dashboard.core.Elm;
 import com.stinger.dashboard.core.Obd;
 import com.stinger.dashboard.core.Poll;
 import com.stinger.dashboard.core.SniffGate;
+import com.stinger.dashboard.core.SniffRetry;
 import com.stinger.dashboard.core.Sniffer;
 
 import java.io.IOException;
@@ -117,6 +118,8 @@ final class ObdLink implements Elm.Pipe {
     // 다른 OBD 진단기를 피해 엿듣기(ATMA)로 오가는 상태. obd 스레드에서만 쓴다.
     private final SniffGate gate = new SniffGate();
     private final Sniffer sniffer = new Sniffer();
+    /** ATMA가 스스로 끝날 때 쉬었다 다시 하기, 필터 좁히기, 그만두기. */
+    private final SniffRetry retry = new SniffRetry();
     private boolean sniffStarted, sniffBroken;
     /** 이번 엿듣기에서 어댑터가 ATMA를 스스로 끝낸 횟수(BUFFER FULL 등). */
     private int sniffDrops;
@@ -129,6 +132,7 @@ final class ObdLink implements Elm.Pipe {
     private void resetSniff() {
         gate.reset();
         sniffer.reset();
+        retry.reset();
         sniffStarted = false;
         sniffBroken = false;
         sniffCount = 0;
@@ -904,8 +908,11 @@ final class ObdLink implements Elm.Pipe {
     private void sniffOnce(Elm e) {
         long now = SystemClock.elapsedRealtime();
         if (!sniffStarted) {
+            if (!retry.ready(now)) return;
             try {
-                String filter = e.monitorStart();
+                String filter = e.monitorStart(retry.narrow());
+                now = SystemClock.elapsedRealtime();
+                retry.started(now, filter);
                 sniffer.reset();
                 sniffStarted = true;
                 if (connLabel.length() > 0) setState(3, "연결됨 · 엿듣는 중(ATMA " + filter + ")");
@@ -959,6 +966,7 @@ final class ObdLink implements Elm.Pipe {
                 // 다른 OBD 통신이 조용해졌으니 ATMA를 멈추고 다음 바퀴에 능동 요청을 한 번 보낸다
                 e.monitorStop();
                 long done = SystemClock.elapsedRealtime();
+                retry.stopped(done);
                 notifyLine("obd 엿듣기 끝(" + sniffCount + "개 응답" + (sniffDrops > 0 ? ", ATMA 멈춤 " + sniffDrops + "번" : "") + ") → 능동 재시도");
                 gate.resume(done);
                 sniffStarted = false;
@@ -966,9 +974,19 @@ final class ObdLink implements Elm.Pipe {
                 if (connLabel.length() > 0) setState(3, connLabel);
             } else if (!e.monitoring()) {
                 // 버퍼가 넘치는 등으로 어댑터가 ATMA를 끝냈다. 그대로 두면 아무것도 못 듣고 조용한 것으로 잘못 안다
-                if (sniffDrops++ == 0) notifyLine("obd ▲ ATMA가 스스로 멈춤 → 다시 시작");
                 sniffStarted = false;
-                sleep(200);
+                int act = retry.drop(now);
+                if (sniffDrops++ == 0 && act == SniffRetry.AGAIN) notifyLine("obd ▲ ATMA가 스스로 멈춤 → 쉬었다 다시 시작");
+                if (act == SniffRetry.NARROW) notifyLine("obd ▲ ATMA가 자꾸 멈춤(" + sniffDrops + "번) → 필터를 7E8로 좁힘");
+                else if (act == SniffRetry.STOP) {
+                    // 이 연결에서는 듣지 못한다. 남의 응답은 Elm.parse가 걸러 내므로 우리 요청으로 돌아간다
+                    sniffBroken = true;
+                    e.monitorAbort();
+                    gate.abort(now);
+                    poller.resetMiss();
+                    notifyLine("obd ▲ ATMA가 계속 멈춤(" + sniffDrops + "번) → 엿듣기 중단, 능동 폴링");
+                    if (connLabel.length() > 0) setState(3, connLabel);
+                }
             }
         } catch (IOException ex) {
             setState(5, "▲ OBD 엿듣기 끊김: " + shortMsg(ex));

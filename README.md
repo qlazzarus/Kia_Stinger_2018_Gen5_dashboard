@@ -11,11 +11,15 @@
 
 ## 스크린샷
 
-| 주행 | 타이어 · 배터리 |
+v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니다(실차 사진 아님, 예시 값). 전체 14장과 화면별 설명은 [`apps/docs/CHANGELOG.md`](apps/docs/CHANGELOG.md) 6절.
+
+| 주행 | 에코 |
 |---|---|
-| ![주행](docs/images/dashboard_main.jpg) | ![TPMS/배터리](docs/images/dashboard_tpms.jpg) |
-| **에코** | **DPF** |
-| ![에코](docs/images/dashboard_eco.jpg) | ![DPF](docs/images/dashboard_dpf.jpg) |
+| ![주행](apps/docs/v3.0/01-drive.png) | ![에코](apps/docs/v3.0/04-eco.png) |
+| **DPF** | **타이어 · 배터리** |
+| ![DPF](apps/docs/v3.0/03-dpf.png) | ![타이어·배터리](apps/docs/v3.0/05-tyre.png) |
+| **신호 확인 — 연료** | **신호 확인 — 연결** |
+| ![신호 확인 — 연료](apps/docs/v3.0/07-signals-fuel.png) | ![신호 확인 — 연결](apps/docs/v3.0/12-link.png) |
 
 ## 저장소 구성
 
@@ -27,7 +31,7 @@
 │  ├─ dashboard.apk       SD카드에 넣는 설치 파일
 │  ├─ app/                앱 소스 · 빌드(build.ps1) · 시험(test/, replay.ps1)
 │  ├─ sd-card/            주행 기록을 SD카드로 복사하는 스크립트
-│  └─ docs/               변경 기록 · 실차 검증 · 다른 OBD 진단기 공존
+│  └─ docs/               변경 기록 · 실차 검증 · 다른 OBD 진단기 공존 · v3.0 화면 그림
 ├─ rom/
 │  └─ build/              ROM 빌더(Build-Rom.ps1) · 부팅 스크립트 · SD 부팅 훅
 ├─ docs/                  ROM 빌드 · ADB · 제약 · 펌웨어 분석 · 스크린샷
@@ -64,15 +68,16 @@
 - 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/ADB.md`](docs/ADB.md).
 
 ### 3. 대시보드 앱 (apps/)
-- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v2.6(versionCode 17) 릴리스 APK 포함.
+- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v3.0(versionCode 21) 릴리스 APK 포함.
 - 블루투스 ELM327(classic SPP)과 USB OBDLink EX(FTDI, Android 4.2.2 사용자 공간 USB-시리얼 드라이버)를 직접 읽습니다.
   - USB 권한 창이 없는 이 내비에서 루트 부팅 훅의 `UsbGrant`가 LGE `IUsbManager.getDeviceList(Bundle)`로 권한을 부여합니다.
-- 표시 값 39개: RPM·속도·기어/락업·부스트(`010B` MAP − `0133` 대기압)·MAF(`0110`)·냉각수·미션오일·소모량/연비·DPF 잔량/온도/차압/재생 추정·TPMS 4바퀴·배터리·외기온 등.
+- 표시 값 51개: RPM·속도·기어/락업·부스트(`010B` MAP − `0133` 대기압)·MAF(`0110`)·냉각수·미션오일·엔진 오일·소모량/연비(시동 후 연비·계기판 평균 연비 분리)·DPF 잔량/온도/차압/재생 판정·TPMS 4바퀴·배터리·외기온·드라이브 모드·엔진 표준 PID 10개 등.
 - 주행/신호 로그 기록과 SD 자동 복사, 스팅어 엠블럼 플로팅 진입점 포함.
-- 다른 OBD 진단기 공존(v2.2): 응답에 남의 프레임이 섞이면 능동 요청을 멈추고 ATMA로 엿들어(`ATCRA7EX` 필터, 10초 조용하면 능동 재시도) 같은 항목 값을 갱신합니다. 상세·실차 확인 항목은 [`apps/docs/DOUBLE_OBD.md`](apps/docs/DOUBLE_OBD.md).
-- UI 강화(v2.3~v2.6): `신호 확인 → 연결`에서 켜면 RPM 오름/내림·고회전과 부스트·DPF 잔량 바·숫자, 에코 화면이 수치에 따라 색·끝 띠·잔상으로 강조됩니다(기본 꺼짐, 설정 저장). 디젤 기준(RPM 2200부터 주황·3000부터 빨강, DPF 잔량 16 g부터 빨강, 냉각수 85~95°C 정상).
-- 자동 화면(v2.4~v2.6): 설정에서 켜고 10초 안에 다른 페이지로 이동하거나 10초가 지나면 주행→DPF→에코→타이어를 5초마다 순환합니다. 순환 중 페이지를 고르면 그 페이지로 가고 자동 화면이 꺼집니다. 시동을 켤 때마다 꺼진 상태로 시작합니다. 화면 갱신은 4fps, 하단 탭은 5개(정비 페이지 삭제).
-- 자세한 기능·요청 타임테이블·빌드/설치·실차 검증은 [`apps/README.md`](apps/README.md), [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md).
+- 다른 OBD 진단기 공존(v2.2, v3.0 제한): 응답에 남의 프레임이 섞이면 능동 요청을 멈추고 ATMA로 엿들어(`ATCRA7EX` 필터, 10초 조용하면 능동 재시도) 같은 항목 값을 갱신합니다. v3.0은 ATMA가 스스로 끝나면 1초·3초 뒤 재시도 → `7E8` 필터 → 중단으로 제한합니다(전체 수신 없음). 상세·실차 확인 항목은 [`apps/docs/DOUBLE_OBD.md`](apps/docs/DOUBLE_OBD.md).
+- UI 강화(v2.3~v3.0): `신호 확인 → 연결`에서 켜면 RPM 오름/내림·고회전과 부스트·DPF 잔량 바·숫자, 에코 화면이 수치에 따라 색·끝 띠·잔상으로 강조됩니다(기본 꺼짐, 설정 저장). 디젤 기준(RPM 2200부터 주황·3000부터 빨강, DPF 잔량 16 g부터 빨강, 냉각수 85~95°C 정상).
+- 자동 화면(v2.4~v3.0): 설정에서 켜고 10초 안에 다른 페이지로 이동하거나 10초가 지나면 주행→DPF→에코→타이어를 5초마다 순환합니다. 순환 중 페이지를 고르면 그 페이지로 가고 자동 화면이 꺼집니다. 시동을 켤 때마다 꺼진 상태로 시작합니다. 화면 갱신은 4fps, 하단 탭은 5개(정비 페이지 삭제).
+- v3.0: 기본 출처는 OBD(0x88xx CAN은 대체), `시동 후 연비`와 `계기판 평균 연비` 분리, 소모량 끊긴 구간 거리 제외, 재생 판정은 OBD `22E0F1` 550°C, `안 오는 신호` 구분, 저장 형식 6.
+- 자세한 기능·요청 타임테이블·빌드/설치·실차 검증·화면 상태는 [`apps/README.md`](apps/README.md), [`apps/docs/CHANGELOG.md`](apps/docs/CHANGELOG.md) 6절, [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md).
 
 ### 4. 현재 검증 상태
 - ROM V1: PC 왕복 복호화/재언팩 검증 완료, **실차 플래시 및 부팅 성공**  
@@ -84,6 +89,10 @@
 - 앱 v2.4: 4fps 갱신·디젤 기준 강조·에코 강조·자동 화면 — CoreTest 659 checks, PC 렌더 확인, 실차 확인 필요
 - 앱 v2.5: 자동 화면 시작 조건(설정 10초·이탈)·RPM 2200~3500 기준·정비 페이지 삭제 — CoreTest 656 checks, PC 렌더 확인, 실차 확인 필요
 - 앱 v2.6: RPM 색 기준·1초 유지, 시동마다 자동 화면 꺼짐, 엿듣기 재시작 — CoreTest 696 checks, 로그 재생 103 checks, PC 렌더 확인, 실차 확인 필요
+- 앱 v2.7: 드라이브 모드 `0x84FA` 수신(코드 숫자) — CoreTest 700 checks, 코드↔이름 미확정
+- 앱 v2.8: 엔진 표준 PID 10개·`엔진` 그룹 — CoreTest 760 checks, 실차 응답 미검증
+- 앱 v2.9: 0x88xx CAN 기본 출처 실험(0x5D7 평균 연비 이름 변경) — CoreTest 788 checks, 실차 로그에서 0x5D7 평균 자리 0 확인
+- 앱 v3.0: OBD 우선 복원·연비 항목 분리·끊김 구간 제외·22E0F1 재생 판정·ATMA 재시작 제한 — CoreTest 953 checks, 로그 재생 103 checks, 화면 상태 그림 14장; ATMA·550°C 재생은 실차 확인 필요
 - 상세 수치: [`VALIDATION.json`](VALIDATION.json), [`rom/build/MANIFEST_V1.json`](rom/build/MANIFEST_V1.json)
 
 ## 호환성
