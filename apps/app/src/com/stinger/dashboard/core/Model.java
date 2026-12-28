@@ -56,6 +56,7 @@ public final class Model {
     private final double[] fuelHist = new double[5];
     private int fuelN;
     private double fuelOut = Double.NaN;
+    private long fuelAt = -1;
     private boolean wasAlive;
     private long regenSeen = -1, regenLast = -1;
     private double regenOff;
@@ -107,6 +108,7 @@ public final class Model {
         flowRaw = spdV = Double.NaN;
         fuelN = 0;
         fuelOut = Double.NaN;
+        fuelAt = -1;
         regenOff = 0;
         regenOffOdo = -1;
     }
@@ -195,7 +197,8 @@ public final class Model {
             }
             case Src.F_DTE: {
                 int r = u(d, 0) * 16 + (u(d, 1) >> 4);
-                return r == 0xfff ? Double.NaN : r;
+                // 시동을 끈 뒤 계기판이 0을 보내는 꼬리값이 있어 0도 값 없음으로 본다.
+                return r == 0 || r == 0xfff ? Double.NaN : r;
             }
             case Src.F_ODO_5D7: return u(d, 5) * 65536 + u(d, 6) * 256 + u(d, 7);
             // 실차에서 0.1 km 단위였다. 계기판처럼 끝자리를 버린다
@@ -466,7 +469,7 @@ public final class Model {
         f.t = t;
         f.n++;
         now = Math.max(now, t);
-        if (can == Obd.FUEL) fuelSample(data);
+        if (can == Obd.FUEL) fuelSample(data, t);
         Item flow = Items.ALL.get("flow"), spd = Items.ALL.get("spd"), odo = Items.ALL.get("odo");
         if (uses(flow, can)) {
             Val v = calcOne(flow, cfgFor(flow, can));
@@ -491,23 +494,18 @@ public final class Model {
     }
 
     /**
-     * 연료 잔량 새 표본(1분마다). 정차 중에는 센서 값이 안정적이라 그대로 쓰고,
-     * 달리는 중에는 최근 5개 중앙값으로 출렁임을 줄이고 한 표본에 2 L 넘게 움직이지 않게 한다.
+     * 연료 잔량 새 표본(1분마다). 연료 센서는 정차 중에도 출렁여서(실차 로그: 0 km/h에서 19.5~26 L 변동)
+     * 정차 시 즉시 반영하지 않는다. 최근 5표본 중앙값을 쓰되 한 표본에 0.5 L(0.5 L 단위 1) 넘게 움직이지 않는다.
+     * 시동을 껐다 켜거나 주유한 뒤처럼 5분 넘게 표본이 없었다가 오면 새 기준값으로 바로 맞춘다.
      */
-    private void fuelSample(byte[] d) {
+    private void fuelSample(byte[] d, long t) {
         if (d == null || d.length <= 4) return;
         int raw = d[4] & 255;
         if (raw == 255) return;
         double s = raw;
-        double spd = shown("spd");
-        boolean still = !Double.isNaN(spd) && spd < 1;
-        if (still) {
-            fuelOut = s;
-            java.util.Arrays.fill(fuelHist, s);
-            fuelN = fuelHist.length;
-            return;
-        }
-        if (Double.isNaN(fuelOut)) {
+        boolean fresh = Double.isNaN(fuelOut) || fuelAt < 0 || t - fuelAt > 300000;
+        fuelAt = t;
+        if (fresh) {
             fuelOut = s;
             java.util.Arrays.fill(fuelHist, s);
             fuelN = 1;
@@ -520,7 +518,7 @@ public final class Model {
         System.arraycopy(fuelHist, fuelHist.length - fuelN, tmp, 0, fuelN);
         java.util.Arrays.sort(tmp);
         double med = fuelN % 2 == 1 ? tmp[fuelN / 2] : (tmp[fuelN / 2 - 1] + tmp[fuelN / 2]) / 2;
-        double step = 4; // 0.5 L 단위 4 = 2 L
+        double step = 1; // 0.5 L 단위 1 = 표본당 0.5 L
         if (med > fuelOut + step) fuelOut += step;
         else if (med < fuelOut - step) fuelOut -= step;
         else fuelOut = med;

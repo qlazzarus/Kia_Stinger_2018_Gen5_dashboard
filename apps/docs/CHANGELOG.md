@@ -1,7 +1,7 @@
 # 스팅어 대시보드 앱 변경 기록
 
 대상: `apps/app` (원래 로컬 작업 경로: `stinger-dashboard\app`)
-마지막 빌드: v2.0 (versionCode 11), 2026-12-28
+마지막 빌드: v2.1 (versionCode 12), 2026-12-28
 
 이 문서는 앱 작업 이력과 OBD 요청표·제약을 기록한 것이다(저장소에서는 `apps/docs/CHANGELOG.md`).
 SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-card/README.md), 실차 검증 요약은 [`VEHICLE_TEST.md`](VEHICLE_TEST.md)에 있다.
@@ -127,6 +127,24 @@ SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-
   - 빠른 순환(5개): `010C` RPM(~0.7초), `010B` MAP/부스트(~0.7초), `0110` MAF(~0.8초), `015E` 연료소모율(~0.85초), `22E0F1` DPF 차압·온도(~0.9초, 최대 ~1.4초)
   - 느린 요청(빠른 한 바퀴마다 하나): `2201A0` 미션 3초(~3.5초), `0105` 냉각수 10초(~10초), `22C00B` TPMS 30초(~30초), `22ED27` 배터리 30초, `0142` 제어기전압 30초, `22ED94` DPF 잔량 60초, `0133`·`22ED01` 대기압 60초, `22B002` 연료 60초, `22ED03` 재생 정보 2분
 - **버전**: versionCode 11 / versionName 2.0, `Ui.VERSION = "2.0"`. CoreTest **448 checks, 0 failed**.
+
+---
+
+## 0f. v2.1 변경 (versionCode 12, 2026-12-28 장시간 주행 로그 반영)
+
+실차 USB 장시간 주행 로그(`drive_20261228_194312` 37분·16.08km, `202716` 21분·13.6km, `210738` 8분)에서 확인한 문제를 반영했다.
+
+- **USB 재연결 백오프·로그 억제**: USB 장치가 빠지거나 `CAN ERROR`(BUS)가 반복될 때 1→2→4→8→15초로 재시도 간격을 늘리고(`ObdLink.backoff()`),
+  probe가 BUS를 받으면 나머지 probe를 즉시 중단한다. BUS가 반복되는 동안 명령별 첫 응답 원문 로그를 첫 실패만 남긴다(19:44 실차 로그에서 86초 동안 427줄 쌓이던 것 억제).
+- **확장 DID probe 제거**: `22ECD0`·`22E003`·`22E021`은 이 2018 차량에서 모두 `REFUSED 31`로 확인되어 연결 때 probe를 보내지 않는다(`Obd.diagProbe` 삭제). 목표 부스트/VGT 듀티는 해당 DID로는 못 얻는다.
+- **연료 잔량 필터 강화**: 실차 로그에서 정차 중(0 km/h)에도 19.5~26 L로 출렁여 기존 "정차 시 즉시 반영"이 오히려 큰 점프를 만들었다.
+  정차 여부와 관계없이 최근 5표본 중앙값을 쓰고 한 표본(1분)에 **0.5 L(0.5 L 단위 1)** 넘게 움직이지 않는다.
+  시동을 껐다 켜거나 주유한 뒤처럼 5분 넘게 표본이 없었다가 오면 새 기준값으로 바로 맞춘다.
+- **DTE 0 꼬리값 제거**: 시동을 끈 뒤 CAN `0x5D7`이 주행가능거리 0을 보내 CSV에 0이 남던 문제를 `F_DTE` 0 무효 처리로 고쳤다.
+- **부스트 게이지 눈금 조정**: 실차 데이터 최대 부스트는 **1.53 bar**(최저 −0.44 bar)였다. 표준 `010B` MAP가 1바이트(kPa)라 255 kPa(≈1.54 bar, 대기압 1013 hPa 기준)가 상한이다.
+  DPF 화면 게이지 범위를 기존 −1~+2 bar에서 **−0.8~+1.6 bar**(눈금 −0.8 / 0 / +0.8 / +1.6)로 맞췄다.
+- **남은 과제(다음 논의)**: 다른 OBD 진단기 응답이 섞일 때 `Elm.parse`가 남의 멀티프레임 응답을 무시하는 보강은 이번에 하지 않았다(사용자와 별도 논의 후).
+- **버전**: versionCode 12 / versionName 2.1, `Ui.VERSION = "2.1"`. CoreTest **450 checks, 0 failed** (연료 정차 비반영·5분 후 기준 재설정·DTE 0 무효 시험 반영).
 
 ---
 
@@ -342,10 +360,10 @@ SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-
 ## 4. 빌드 결과
 
 - 명령: `powershell -ExecutionPolicy Bypass -File app\build.ps1`
-- CoreTest: **448 checks, 0 failed**
+- CoreTest: **450 checks, 0 failed**
 - APK: `stinger-dashboard/dashboard.apk` (= `app/out/dashboard.apk`)
-- 버전: versionCode 11, versionName 2.0, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
-- SHA-256: `DA4347591FFDA270EA48C01E20B34EBC023CD41A242C87F0ABAEABF9913689D2`
+- 버전: versionCode 12, versionName 2.1, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
+- SHA-256: `F86620B9115FBEFF58478FABB6C416FB0B0FF26C34AE96E01F3339C038F9019A`
 - SD카드(`E:\`)에 `dashboard.apk`를 복사했다(`stinger_hook.sh`, `stinger_log.sh`는 v1.5와 동일).
 - 참고: `pctest.ps1`(PC 화면 시험)은 Android 블루투스 스텁과 새 OBD 화면 기대값을 아직 맞추지 않아
   이번 빌드에서도 돌리지 않았다. `build.ps1`은 CoreTest와 APK 빌드만 한다.

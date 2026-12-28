@@ -28,7 +28,7 @@
 ├─ SHA256SUMS / VALIDATION.json
 ├─ apps/                     대시보드 앱 소스 · 릴리스 APK · 앱 문서
 │  ├─ README.md              앱 개요 · 기능 · 폴링 타임테이블 · 빌드/설치
-│  ├─ dashboard.apk          릴리스 APK (v2.0, versionCode 11)
+│  ├─ dashboard.apk          릴리스 APK (v2.1, versionCode 12)
 │  ├─ app/                   Android 앱 소스 (src, test, res, assets, pc/fake, build.ps1)
 │  ├─ docs/                  CHANGELOG.md (변경 기록·OBD 요청표), VEHICLE_TEST.md (실차 로그 검증)
 │  └─ sd-card/               앱 로그 SD 복사용 stinger_log.sh, LOG_COPY
@@ -69,7 +69,7 @@
 - 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/ADB.md`](docs/ADB.md).
 
 ### 3. 대시보드 앱 (apps/)
-- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v2.0(versionCode 11) 릴리스 APK 포함.
+- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v2.1(versionCode 12) 릴리스 APK 포함.
 - 블루투스 ELM327(classic SPP)과 USB OBDLink EX(FTDI, Android 4.2.2 사용자 공간 USB-시리얼 드라이버)를 직접 읽습니다.
   - USB 권한 창이 없는 이 내비에서 루트 부팅 훅의 `UsbGrant`가 LGE `IUsbManager.getDeviceList(Bundle)`로 권한을 부여합니다.
 - 표시 값 39개: RPM·속도·기어/락업·부스트(`010B` MAP − `0133` 대기압)·MAF(`0110`)·냉각수·미션오일·소모량/연비·DPF 잔량/온도/차압/재생 추정·TPMS 4바퀴·배터리·외기온 등.
@@ -80,7 +80,7 @@
 - ROM V1: PC 왕복 복호화/재언팩 검증 완료, **실차 플래시 및 부팅 성공**  
   (차량 `/system/bin/changebootpart.sh` 해시가 빌드본과 일치 확인)
 - SD 훅 v1/v2로 ADB 연결, `dashboard.apk` 설치·실행 확인
-- 앱 v2.0: USB OBDLink EX 권한·연결·장시간 주행 로그 검증(`apps/docs/VEHICLE_TEST.md`)
+- 앱 v2.1: USB OBDLink EX 권한·연결·장시간 주행 로그 검증(`apps/docs/VEHICLE_TEST.md`), 재연결 백오프·연료 필터·DTE 꼬리값·부스트 눈금 조정
 - ROM과 앱의 경계: ROM은 `rom/`(SYST 부팅 스크립트·검증 도구), 앱은 `apps/`(APK 소스·릴리스·앱 문서)
 - 상세 수치: [`VALIDATION.json`](VALIDATION.json), [`rom/build/MANIFEST_V1.json`](rom/build/MANIFEST_V1.json)
 

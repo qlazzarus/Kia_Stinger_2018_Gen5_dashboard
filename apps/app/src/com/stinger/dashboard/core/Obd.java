@@ -88,11 +88,6 @@ public final class Obd {
         return new Req(0x10000 | base, H_ECM, 0x01, base, "01" + hex2(base), false, 0, 0);
     }
 
-    /** 값에 쓰지 않고 응답 원문만 확인할 요청(예: 배터리 DID 22ECD0). */
-    public static Req diagProbe(int hdr, int did) {
-        return new Req(0x220000 | did, hdr, 0x22, did, "22" + hex4(did), false, 0, 0);
-    }
-
     /** pid가 속한 지원 비트맵 요청 번호(0x00, 0x20, …). */
     public static int baseOf(int pid) {
         return ((pid - 1) / 0x20) * 0x20;

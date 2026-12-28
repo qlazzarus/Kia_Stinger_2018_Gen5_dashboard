@@ -106,6 +106,8 @@ final class ObdLink implements Elm.Pipe {
     private final Set<Integer> firstRx = new HashSet<Integer>();
     private String lastUsbSeen = "";
     private long usbNoteAt;
+    /** 연속 연결/통신 실패 횟수. 실패가 이어지면 재시도 간격을 1→2→4→8→15초로 늘린다. */
+    private volatile int failCount;
 
     ObdLink(Context c, Handler main, Sink sink) {
         this.ctx = c.getApplicationContext();
@@ -157,7 +159,10 @@ final class ObdLink implements Elm.Pipe {
                 if (old.length() > 0) closeSocket();
             }
         }
-        if (on && !enabled) enabledAt = SystemClock.elapsedRealtime();
+        if (on && !enabled) {
+            enabledAt = SystemClock.elapsedRealtime();
+            failCount = 0;
+        }
         enabled = on;
         want = keys;
     }
@@ -377,6 +382,13 @@ final class ObdLink implements Elm.Pipe {
 
     // ---- 연결과 폴링
 
+    /** 실패가 이어질 때 잠깐 쉰다. USB 재연결/CAN ERROR 반복으로 로그와 요청이 쏟아지지 않게 한다. */
+    private void backoff() {
+        failCount = Math.min(failCount + 1, 6);
+        long ms = failCount <= 1 ? 1000 : failCount == 2 ? 2000 : failCount == 3 ? 4000 : failCount == 4 ? 8000 : 15000;
+        sleep(ms);
+    }
+
     private void loop() {
         while (running) {
             // 예전에는 150ms였는데, 요청마다 150ms씩 쉬어 느린 값이 폴링 부족으로 밀렸다.
@@ -513,7 +525,7 @@ final class ObdLink implements Elm.Pipe {
                 elm = null;
                 poller = null;
                 setState(5, "▲ USB 연결하지 못했습니다: " + shortMsg(e));
-                sleep(1000);
+                backoff();
                 return;
             } catch (RuntimeException e) {
                 if (p != null) p.close();
@@ -522,7 +534,7 @@ final class ObdLink implements Elm.Pipe {
                 elm = null;
                 poller = null;
                 setState(5, "▲ USB 연결하지 못했습니다: " + shortMsg(e));
-                sleep(1000);
+                backoff();
                 return;
             }
         }
@@ -660,7 +672,7 @@ final class ObdLink implements Elm.Pipe {
         pollOnce();
     }
 
-    /** 연결 직후 한 번: 표준 PID 지원 비트맵(0100…01A0)과 배터리 DID 22ECD0 원문을 기록한다. */
+    /** 연결 직후 한 번: 표준 PID 지원 비트맵(0100…0160)을 기록한다. */
     private void probe(Elm e) {
         HashMap<Integer, byte[]> maps = new HashMap<Integer, byte[]>();
         for (int base : Obd.SUPPORT_BASES) {
@@ -677,7 +689,12 @@ final class ObdLink implements Elm.Pipe {
             boolean ok = r.state == Elm.OK && r.d != null && r.d.length >= 4;
             notifyLine("obd probe " + q.cmd + " " + stateName(r.state)
                 + (r.state == Elm.REFUSED ? " " + hex2(r.code) : "") + " " + ms + "ms " + clip(r.raw, 120));
-            if (ok) maps.put(base, r.d);
+            if (ok) {
+                maps.put(base, r.d);
+                failCount = 0;
+            }
+            // 버스가 CAN ERROR면 나머지 probe를 보내지 않는다(19:44 실차 로그의 반복 로그 억제).
+            if (r.state == Elm.BUS) return;
         }
         HashSet<Integer> bad = new HashSet<Integer>();
         if (!maps.isEmpty()) {
@@ -695,24 +712,6 @@ final class ObdLink implements Elm.Pipe {
             b.append(Obd.cmd(key));
         }
         notifyLine("obd pids unsupported " + (b.length() == 0 ? "none" : b.toString()));
-
-        // 값에 바로 쓰지 않고 원문만 확인하는 확장 DID.
-        // 22ECD0: 임포트 가이드의 배터리 DID 후보(현재 REFUSED 31), 22E003: 목표/실제 부스트 업스트림,
-        // 22E021: ECU 부스트(터보) 게이지·웨이스트게이트/VGT 듀티·전압·위치·설정값(OBDb Kia-Stinger).
-        int[] diag = {0xECD0, 0xE003, 0xE021};
-        for (int did : diag) {
-            Obd.Req dq = Obd.diagProbe(Obd.H_ECM, did);
-            try {
-                long t0 = SystemClock.elapsedRealtime();
-                Elm.Reply r = e.ask(dq);
-                long ms = SystemClock.elapsedRealtime() - t0;
-                notifyLine("obd probe " + dq.cmd + " " + stateName(r.state)
-                    + (r.state == Elm.REFUSED ? " " + hex2(r.code) : "") + " " + ms + "ms " + clip(r.raw, 400));
-            } catch (IOException ex) {
-                notifyLine("obd probe " + dq.cmd + " fail " + shortMsg(ex));
-                break;
-            }
-        }
     }
 
     /** USB 장치 목록과 권한 여부가 바뀔 때만 기록한다. 권한 창이 안 뜨는 원인을 로그로 가리기 위해서다. */
@@ -811,7 +810,12 @@ final class ObdLink implements Elm.Pipe {
                 n.add(r.key);
                 refused = n;
             }
-            if (firstRx.add(r.key)) {
+            // BUS(CAN ERROR)가 반복되는 동안에는 첫 실패 줄만 남기고 다음 재시도부터는 원문 로그를 줄인다.
+            boolean logFirst = firstRx.add(r.key)
+                && (rep.state == Elm.OK || rep.state == Elm.REFUSED || failCount == 0);
+            if (rep.state == Elm.OK) failCount = 0;
+            else if (rep.state == Elm.BUS && failCount == 0) failCount = 1;
+            if (logFirst) {
                 notifyLine("obd rx " + r.cmd + " " + stateName(rep.state)
                     + (rep.state == Elm.REFUSED ? " " + hex2(rep.code) : "")
                     + " " + (t - t0) + "ms " + clip(rep.raw, 220));
@@ -823,7 +827,7 @@ final class ObdLink implements Elm.Pipe {
                 else closeSocket();
                 elm = null;
                 poller = null;
-                sleep(1000);
+                backoff();
             }
         } catch (IOException ex) {
             setState(5, "▲ OBD 응답이 끊겼습니다: " + shortMsg(ex));
@@ -831,14 +835,14 @@ final class ObdLink implements Elm.Pipe {
             else closeSocket();
             elm = null;
             poller = null;
-            sleep(1000);
+            backoff();
         } catch (RuntimeException ex) {
             setState(5, "▲ OBD 통신 오류: " + shortMsg(ex));
             if (usbTarget.length() > 0) closeUsb();
             else closeSocket();
             elm = null;
             poller = null;
-            sleep(1000);
+            backoff();
         }
     }
 

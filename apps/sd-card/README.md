@@ -58,6 +58,9 @@ if [ -f $SD/stinger_log.sh ]; then /system/bin/sh $SD/stinger_log.sh & fi
   요청 사이 쉬는 시간을 10ms로 줄이고, 빠른 요청에서 오는 느린 항목은 60초까지 유지하도록 했습니다. 자세한 타임테이블은 [`../README.md`](../README.md) 0d절에 있습니다.
 - 2026-12-28 v1.9~v2.0 (versionCode 11): 미션(2201A0)을 느린 요청 3초로 옮기고, DPF 잔량 60초·재생 후 주행 2분·대기압 60초·냉각수 10초·TPMS 30초로 늦췄습니다.
   빠른 순환은 RPM·MAP·MAF·연료소모율·DPF 차압/온도(22E0F1) 5개로 약 0.7~0.9초 갱신입니다. 자세한 내용은 [`../README.md`](../README.md) 0e절에 있습니다.
+- 2026-12-28 v2.1 (versionCode 12): USB/CAN ERROR 재연결 백오프와 로그 억제, 2018에서 거절되는 확장 DID probe(`22ECD0/22E003/22E021`) 제거,
+  연료 잔량 필터 강화(정차 중에도 중앙값·표본당 0.5L 제한, 5분 공백 후 기준 재설정), DTE 0 꼬리값 제거, 부스트 게이지 눈금 −0.8~+1.6 bar 조정.
+  자세한 내용은 [`../README.md`](../README.md) 0f절에 있습니다.
 - 자세한 파일별 변경과 OBD 요청표는 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md)에 전부 적었습니다.
 - `LOG_COPY`는 그대로입니다. `stinger_hook.sh`, `stinger_log.sh`는 v1.5에서 바뀌었습니다(최신 파일로 교체 필요).
 

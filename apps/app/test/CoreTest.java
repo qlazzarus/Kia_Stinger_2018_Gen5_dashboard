@@ -894,15 +894,22 @@ public class CoreTest {
         eq("fuel first 36L", 36, fm.shown("left"));
         fu[4] = 40;
         fm.frame(Obd.FUEL, fu, ft + 60000);
-        eq("fuel moving slew", 34, fm.shown("left"));
+        eq("fuel moving slew 0.5L", 35.5, fm.shown("left"));
         fm.frame(0x8610, avn(0, true), ft + 120000);
         fu[4] = 100;
         fm.frame(Obd.FUEL, fu, ft + 120000);
-        eq("fuel stopped jumps", 50, fm.shown("left"));
-        fm.tick(ft + 120000 + 65000);
+        eq("fuel stopped does not jump", 36, fm.shown("left"));
+        long gt = ft + 120000 + 300001;
+        fm.frame(Obd.FUEL, fu, gt);
+        eq("fuel fresh after 5min gap", 50, fm.shown("left"));
+        fm.tick(gt + 65000);
         eq("fuel kept 65s", 50, fm.shown("left"));
-        fm.tick(ft + 120000 + 76000);
+        fm.tick(gt + 76000);
         eq("fuel stale after 75s", Double.NaN, fm.shown("left"));
+
+        Model dz = new Model();
+        dz.frame(0x5D7, b("00 00 00 00 00 00 00 00"), 1000);
+        eq("dte zero is none", Double.NaN, dz.shown("dte"));
     }
 
     public static void main(String[] a) {

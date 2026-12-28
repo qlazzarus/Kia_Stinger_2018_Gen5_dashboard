@@ -30,7 +30,7 @@ final class Ui {
     private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "정비", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "2.0";
+    private static final String VERSION = "2.1";
 
     private final Core core;
     private final Model m;
@@ -594,15 +594,16 @@ final class Ui {
         if (vacuum()) g.text("음압", 90, 268, 17, Gx.VAC, true, Gx.LEFT, 60);
         g.val(m.text("boost"), "bar", 768, 271, 38, 18, Gx.INK, Gx.RIGHT, 220);
         g.rect(30, 285, 738, 14, 0, Gx.TRACK);
-        float zero = 30 + 246, bx = 30 + (float) ((Math.max(-1, Math.min(2, boostBar)) + 1) / 3 * 738);
+        // 실차 최대 부스트 1.53 bar(010B MAP 1바이트 255 kPa 상한), 최저 -0.44 bar → 눈금을 −0.8~+1.6 bar로 맞춘다.
+        float zero = 30 + 246, bx = 30 + (float) ((Math.max(-0.8, Math.min(1.6, boostBar)) + 0.8) / 2.4 * 738);
         if (!Double.isNaN(b)) g.rect(Math.min(zero, bx), 285, Math.abs(bx - zero), 14, 0, boostBar < 0 ? Gx.VAC : Gx.FILL);
         g.rect(zero - 1, 280, 2, 24, 0, Gx.INK);
         g.text("공기량", 30, 321, 15, Gx.DIM, false, Gx.LEFT, 70);
         g.val(m.text("maf"), "g/s", 108, 321, 18, 15, Gx.INK, Gx.LEFT, 140);
-        g.text("−1", 30, 346, 16, Gx.DIM, false, Gx.LEFT, 50);
+        g.text("−0.8", 30, 346, 16, Gx.DIM, false, Gx.LEFT, 50);
         g.text("0 (대기압)", zero, 346, 16, Gx.DIM, false, Gx.CENTER, 100);
-        g.text("+1", 30 + 492, 346, 16, Gx.DIM, false, Gx.CENTER, 50);
-        g.text("+2", 768, 346, 16, Gx.DIM, false, Gx.RIGHT, 50);
+        g.text("+0.8", 30 + 492, 346, 16, Gx.DIM, false, Gx.CENTER, 50);
+        g.text("+1.6", 768, 346, 16, Gx.DIM, false, Gx.RIGHT, 50);
     }
 
     // ---- 에코

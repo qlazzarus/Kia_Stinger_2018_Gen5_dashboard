@@ -5,16 +5,16 @@
 
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
-- 현재 릴리스: **v2.0 (versionCode 11)** — [`dashboard.apk`](dashboard.apk)
-- APK SHA-256: `DA4347591FFDA270EA48C01E20B34EBC023CD41A242C87F0ABAEABF9913689D2`
-- CoreTest: **448 checks, 0 failed** (PC 계산 시험)
+- 현재 릴리스: **v2.1 (versionCode 12)** — [`dashboard.apk`](dashboard.apk)
+- APK SHA-256: `F86620B9115FBEFF58478FABB6C416FB0B0FF26C34AE96E01F3339C038F9019A`
+- CoreTest: **450 checks, 0 failed** (PC 계산 시험)
 
 ## 구성
 
 ```
 apps/
 ├─ README.md                  이 문서
-├─ dashboard.apk              빌드된 릴리스 APK (v2.0, versionCode 11)
+├─ dashboard.apk              빌드된 릴리스 APK (v2.1, versionCode 12)
 ├─ app/                       Android 앱 소스 (Android SDK 프로젝트)
 │  ├─ AndroidManifest.xml
 │  ├─ build.ps1               CoreTest + APK 빌드/서명 (Windows PowerShell)
@@ -42,6 +42,7 @@ SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2
 ## 기능 요약
 
 - 화면(800×480): **주행, DPF, 에코, 타이어·배터리, 정비, 신호 확인/연결**
+- DPF 화면 부스트 게이지 눈금: **−0.8 ~ +1.6 bar** (실차 최대 1.53 bar, 최저 −0.44 bar; `010B` MAP 1바이트 255 kPa 상한 ≈1.54 bar)
 - OBD-II 어댑터 직접 읽기(읽기 전용 서비스 `01`/`22`만 전송):
   - 블루투스 클래식 SPP ELM327 (예: Vgate iCar Pro 2S `Android-Vlink`, PIN 자동 입력 1234→0000)
   - USB OBDLink EX/FTDI — Android 4.2.2용 사용자 공간 USB-시리얼 드라이버(FTDI, CH340/341, CP210x, PL2303, CDC ACM)
@@ -72,8 +73,7 @@ SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2
   - `0133` 대기압(기본), `22ED01` 대기압(대체) — 60초
   - `22B002` 연료 잔량 — 60초 (주행 중 중앙값·변화 제한 필터)
   - `22ED03` 재생 후 주행·재생 정보 — 2분
-- 연결 때 1회: `0100/0120/0140/0160` 지원 PID 비트맵, `22ECD0`·`22E003`·`22E021` 원문 확인
-  (이 2018 차량에서는 세 DID 모두 `REFUSED 31`).
+- 연결 때 1회: `0100/0120/0140/0160` 지원 PID 비트맵. (v2.0에서 보내던 `22ECD0`·`22E003`·`22E021` probe는 2018 차량에서 모두 `REFUSED 31`이라 v2.1에서 제거)
 - 상세 표와 변경 기록은 [`docs/CHANGELOG.md`](docs/CHANGELOG.md), 실차 검증은 [`docs/VEHICLE_TEST.md`](docs/VEHICLE_TEST.md) 참고.
 
 ## 빌드
@@ -127,3 +127,13 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 - i30 PD Dashboard / Veloster N Dashboard (MIT)의 신호 환산식·아이디어를 참고했으며, 고지는
   [`app/assets/NOTICE.txt`](app/assets/NOTICE.txt)와 루트 [`../NOTICE.md`](../NOTICE.md)에 있습니다.
 - Stinger 2.2 디젤 UDS/DID 정의 일부는 **OBDb/Kia-Stinger** (CC BY-SA 4.0, https://github.com/OBDb/Kia-Stinger)를 참고했습니다.
+
+
+## v2.1 변경 요약
+
+- USB/CAN ERROR 재연결 백오프(1→2→4→8→15초)와 반복 로그 억제, BUS 시 probe 즉시 중단
+- 2018 차량에서 거절(`REFUSED 31`)되는 `22ECD0`·`22E003`·`22E021` probe 제거
+- 연료 잔량 필터 강화: 정차 중에도 즉시 반영하지 않고 최근 5표본 중앙값 + 표본당 0.5L 제한, 5분 공백 후 기준 재설정
+- 시동 끈 뒤 DTE 0 꼬리값 무효 처리
+- 부스트 게이지 눈금 −0.8~+1.6 bar 조정
+- 남은 과제: 다른 진단기 응답이 섞일 때의 `Elm.parse` 보강은 별도 논의 후 진행
