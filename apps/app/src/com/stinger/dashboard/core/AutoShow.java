@@ -1,13 +1,13 @@
 package com.stinger.dashboard.core;
 
 /**
- * 자동 화면 규칙. 설정에서 켜면 설정 페이지(신호 확인)를 벗어나거나 10초 동안 조작이 없을 때
- * 주행 → DPF → 에코 → 타이어 네 화면을 5초마다 돌아가며 보여 준다.
+ * 자동 화면 규칙. 설정 페이지(신호 확인)에서 자동 화면을 켜면
+ * 그 뒤 10초 안에 다른 페이지로 이동하거나 10초가 지나면 주행 → DPF → 에코 → 타이어 네 화면을 5초마다 돌아가며 보여 준다.
  * 자동 순환 중에 사용자가 다른 페이지를 고르면 즉시 멈추고 그 페이지를 보여 준다(자동 화면 꺼짐).
  * Android를 쓰지 않아 PC에서 시험한다.
  */
 public final class AutoShow {
-    /** 사용자가 이만큼(ms) 조작하지 않으면 자동 화면을 시작한다. */
+    /** 설정 페이지에서 자동 화면을 켠 뒤 이만큼(ms) 조작 없이 지나면 시작한다. */
     public static final long IDLE_MS = 10000;
     /** 자동 화면에서 한 페이지를 보여 주는 시간(ms). */
     public static final long STEP_MS = 5000;
@@ -26,17 +26,12 @@ public final class AutoShow {
         return active;
     }
 
-    /** 설정에서 자동 화면을 켜거나 끌 때. */
+    /** 설정에서 자동 화면을 켜거나 끌 때. 켠 시각부터 10초를 센다. */
     public void set(boolean v, long now) {
         on = v;
         active = false;
         lastAct = now;
         nextAt = 0;
-    }
-
-    /** 사용자가 설정 화면 등에서 조작했을 때. 10초 대기 시간을 다시 시작한다. */
-    public void touch(long now) {
-        lastAct = now;
     }
 
     /**
@@ -56,16 +51,19 @@ public final class AutoShow {
      * 자동이 켜져 있고 아직 순환 중이 아니면 순환을 시작한다(다음 전환은 5초 뒤). 돌려주는 값은 시작했는지.
      */
     public boolean leave(int from, int to, long now, int settingsTab) {
-        lastAct = now;
         if (!on || active || from != settingsTab || to == settingsTab) return false;
         active = true;
+        lastAct = now;
         nextAt = now + STEP_MS;
         return true;
     }
 
     /**
      * 화면을 그릴 때마다 부른다. 돌려주는 값은 보여 줄 탭 번호다.
-     * overlay는 수정·숫자판·OBD 목록 같은 창이 열려 있는지. 그런 동안에는 10초 유휴로 시작하지 않는다.
+     * overlay는 수정·숫자판·OBD 목록 같은 창이 열려 있는지. 그런 동안에는 시작하지 않는다.
+     *
+     * - 설정 페이지: 자동을 켠 뒤 10초가 지나면 주행(첫 페이지)부터 시작한다.
+     * - 설정 페이지 밖: 자동이 켜져 있으면(부팅·복귀 등) 곧바로 순환한다.
      */
     public int tick(long now, int tab, int settingsTab, boolean overlay) {
         if (!on) {
@@ -78,11 +76,14 @@ public final class AutoShow {
             return next(tab);
         }
         if (overlay) return tab;
-        if (lastAct <= 0) {
-            lastAct = now;
+        if (tab == settingsTab) {
+            if (lastAct > 0 && now - lastAct >= IDLE_MS) {
+                active = true;
+                nextAt = now + STEP_MS;
+                return ORDER[0];
+            }
             return tab;
         }
-        if (now - lastAct < IDLE_MS) return tab;
         active = true;
         nextAt = now + STEP_MS;
         return cycle(tab) ? tab : ORDER[0];

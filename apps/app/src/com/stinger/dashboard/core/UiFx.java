@@ -11,8 +11,10 @@ public final class UiFx {
     public static final double RPM_STEP = 6, RPM_FULL = 120;
     public static final double BOOST_STEP = 0.02, BOOST_FULL = 0.25;
 
-    /** 높은 회전수 강조 구간(rpm, 디젤): 2500부터 시작해 4000에서 1. (빨강 강조는 약 3500부터) */
-    public static final double RPM_HOT = 2500, RPM_TOP = 4000;
+    /** 높은 회전수 강조 구간(rpm, 디젤): 2200부터 시작해 3500에서 1. (빨강 강조는 HOT_AT인 약 3000부터) */
+    public static final double RPM_HOT = 2200, RPM_TOP = 3500;
+    /** 강조 정도가 이 값 이상이면 빨강(ACCENT)으로 그린다. RPM 2980(≈3000), 부스트 1.22 bar, DPF 15.6 g(≈16 g). */
+    public static final double HOT_AT = .6;
     /** 부스트 강조 구간(bar): 0.8부터 시작해 1.5(실차 상한 부근)에서 1. */
     public static final double BOOST_WARM = 0.8, BOOST_TOP = 1.5;
     /** DPF 잔량 강조 구간(g, 디젤): 12부터 시작해 18에서 1. (재생 시도 16 g부터, 이례적으로 18 g) */

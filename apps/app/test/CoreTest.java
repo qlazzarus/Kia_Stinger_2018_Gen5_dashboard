@@ -1098,8 +1098,9 @@ public class CoreTest {
         near("fx rate half", .5, UiFx.rate(60, UiFx.RPM_FULL), 1e-9);
         eq("fx rate cap", 1, UiFx.rate(-999, UiFx.RPM_FULL));
         eq("fx rpm heat low", 0, UiFx.rpmHeat(2000));
-        near("fx rpm heat mid", .5, UiFx.rpmHeat(3250), 1e-9);
-        eq("fx rpm heat top", 1, UiFx.rpmHeat(4200));
+        near("fx rpm heat mid", .5, UiFx.rpmHeat(2850), 1e-9);
+        eq("fx rpm heat top", 1, UiFx.rpmHeat(3600));
+        eq("fx hot at", .6, UiFx.HOT_AT);
         eq("fx rpm heat nan", 0, UiFx.rpmHeat(Double.NaN));
         eq("fx boost heat vacuum", 0, UiFx.boostHeat(-.4));
         near("fx boost heat mid", .5, UiFx.boostHeat(1.15), 1e-9);
@@ -1140,74 +1141,73 @@ public class CoreTest {
         is("auto saved off", false, State.load(p).autoShow);
     }
 
-    /** 자동 화면: 설정을 나가거나 10초 유휴 뒤 5초마다 주행→DPF→에코→타이어, 사용자가 고르면 꺼짐. */
+    /** 자동 화면: 설정에서 켜면 10초 안에 설정을 나가거나 10초가 지나면 주행→DPF→에코→타이어 5초 순환, 페이지 선택 시 꺼짐. */
     static void auto() {
         AutoShow a = new AutoShow();
         is("auto starts off", false, a.on());
         is("auto inactive when off", false, a.active());
-        is("auto off keeps tab", 4, a.tick(99999, 4, 5, false));
+        is("auto off keeps tab", 3, a.tick(99999, 3, 4, false));
+
+        // 설정 페이지(4)에서 켠 뒤 10초가 지나면 주행부터 시작한다
         a.set(true, 1000);
         is("auto on", true, a.on());
         is("auto inactive right after on", false, a.active());
-        is("auto waits 10s", 2, a.tick(10999, 2, 5, false));
-        is("auto still inactive at 9.999s", false, a.active());
-        a.touch(5000);
-        is("auto touch resets idle", 2, a.tick(14999, 2, 5, false));
-        is("auto still inactive after touch", false, a.active());
-        is("auto starts at 10s on cycle tab", 2, a.tick(15000, 2, 5, false));
-        is("auto active", true, a.active());
-        is("auto holds for 5s", 2, a.tick(19999, 2, 5, false));
-        is("auto next tire", 3, a.tick(20000, 2, 5, false));
-        is("auto next drive", 0, a.tick(25000, 3, 5, false));
-        is("auto next dpf", 1, a.tick(30000, 0, 5, false));
-        is("auto next eco", 2, a.tick(35000, 1, 5, false));
-        is("auto next tire again", 3, a.tick(40000, 2, 5, false));
-        is("auto pick active", true, a.pick(41000));
+        is("auto settings holds before 10s", 4, a.tick(10999, 4, 4, false));
+        is("auto settings starts after 10s", 0, a.tick(11000, 4, 4, false));
+        is("auto settings started", true, a.active());
+        is("auto settings next dpf", 1, a.tick(16000, 0, 4, false));
+        is("auto next eco", 2, a.tick(21000, 1, 4, false));
+        is("auto next tyre", 3, a.tick(26000, 2, 4, false));
+        is("auto next drive", 0, a.tick(31000, 3, 4, false));
+
+        // 순환 중 사용자가 페이지를 고르면 즉시 꺼진다
+        is("auto pick active", true, a.pick(31500));
         is("auto pick turns off", false, a.on());
         is("auto pick inactive", false, a.active());
-        is("auto after pick stays", 3, a.tick(100000, 3, 5, false));
+        is("auto after pick stays", 3, a.tick(100000, 3, 4, false));
 
-        // 설정 페이지에서 10초 조용하면 주행부터 시작
+        // 설정을 나가면 그 페이지부터 순환 시작(첫 전환은 5초 뒤)
         a = new AutoShow();
         a.set(true, 1000);
-        is("auto settings idle starts drive", 0, a.tick(11000, 5, 5, false));
-        is("auto settings idle active", true, a.active());
-        is("auto settings next dpf", 1, a.tick(16000, 0, 5, false));
-
-        // 수정 창·숫자판이 열려 있는 동안(overlay)에는 10초 유휴로 시작하지 않는다
-        a = new AutoShow();
-        a.set(true, 1000);
-        is("auto overlay blocks start", 0, a.tick(12000, 0, 5, true));
-        is("auto overlay inactive", false, a.active());
-        is("auto overlay later starts", 0, a.tick(12000, 0, 5, false));
-        is("auto overlay started", true, a.active());
-
-        // 설정 페이지를 나가면 즉시 순환 시작(첫 전환은 5초 뒤)
-        a = new AutoShow();
-        a.set(true, 1000);
-        is("auto leave same no start", false, a.leave(5, 5, 2000, 5));
-        is("auto leave non-settings no start", false, a.leave(2, 1, 2000, 5));
-        is("auto leave starts", true, a.leave(5, 1, 2000, 5));
+        is("auto leave same no start", false, a.leave(4, 4, 2000, 4));
+        is("auto leave from other no start", false, a.leave(1, 2, 2000, 4));
+        is("auto leave starts", true, a.leave(4, 1, 2000, 4));
         is("auto leave active", true, a.active());
-        is("auto leave holds 5s", 1, a.tick(6999, 1, 5, false));
-        is("auto leave next eco", 2, a.tick(7000, 1, 5, false));
+        is("auto leave holds 5s", 1, a.tick(6999, 1, 4, false));
+        is("auto leave next eco", 2, a.tick(7000, 1, 4, false));
 
-        // 자동 순환 밖 페이지(정비=4)면 다음은 주행(0)
+        // 순환 밖 페이지로 나가도 다음 전환은 주행(0)
+        a = new AutoShow();
+        a.set(true, 1000);
+        is("auto leave other starts", true, a.leave(4, 9, 2000, 4));
+        is("auto leave noncycle next", 0, a.tick(7000, 9, 4, false));
+
+        // 10초 대기는 설정 페이지에서만. 다른 페이지에 켜져 있으면(부팅 등) 바로 순환한다
+        a = new AutoShow();
+        a.set(true, 1000);
+        is("auto non-settings starts now", 1, a.tick(2000, 1, 4, false));
+        is("auto non-settings active", true, a.active());
+        is("auto non-settings next eco", 2, a.tick(7000, 1, 4, false));
+
+        // 수정 창·숫자판(overlay)이 열려 있으면 시작하지 않는다
+        a = new AutoShow();
+        a.set(true, 1000);
+        is("auto overlay blocks start", 4, a.tick(12000, 4, 4, true));
+        is("auto overlay inactive", false, a.active());
+        is("auto overlay later starts", 0, a.tick(12000, 4, 4, false));
+        is("auto overlay started", true, a.active());
+        is("auto overlay next dpf", 1, a.tick(17000, 0, 4, false));
+
+        // 끄면 순환하지 않는다
+        a.set(false, 20000);
+        is("auto set off", false, a.on());
+        is("auto set off active", false, a.active());
+        is("auto set off tick stays", 2, a.tick(999999, 2, 4, false));
+        is("auto pick when off false", false, a.pick(1000000));
         is("auto cycle 4 false", false, AutoShow.cycle(4));
         is("auto cycle 0 true", true, AutoShow.cycle(0));
         is("auto next from noncycle", 0, AutoShow.next(4));
-        is("auto next from tire", 0, AutoShow.next(3));
-        a = new AutoShow();
-        a.set(true, 1000);
-        is("auto leave noncycle starts", true, a.leave(5, 4, 2000, 5));
-        is("auto leave noncycle first step", 0, a.tick(7000, 4, 5, false));
-
-        // 끄면 순환하지 않는다
-        a.set(false, 9000);
-        is("auto set off", false, a.on());
-        is("auto set off active", false, a.active());
-        is("auto set off tick stays", 2, a.tick(999999, 2, 5, false));
-        is("auto pick when off false", false, a.pick(1000000));
+        is("auto next from tyre", 0, AutoShow.next(3));
     }
 
     /** 1.5: 실차 로그에서 나온 문제(배터리 0xFF, TPMS 0, 연료 출렁임, DPF 주기, 음수 차압, 지원 PID) 시험. */

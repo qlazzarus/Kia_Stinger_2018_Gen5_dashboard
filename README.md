@@ -28,7 +28,7 @@
 ├─ SHA256SUMS / VALIDATION.json
 ├─ apps/                     대시보드 앱 소스 · 릴리스 APK · 앱 문서
 │  ├─ README.md              앱 개요 · 기능 · 폴링 타임테이블 · 빌드/설치
-│  ├─ dashboard.apk          릴리스 APK (v2.4, versionCode 15)
+│  ├─ dashboard.apk          릴리스 APK (v2.5, versionCode 16)
 │  ├─ app/                   Android 앱 소스 (src, test, res, assets, pc/fake, build.ps1)
 │  ├─ docs/                  CHANGELOG.md (변경 기록·OBD 요청표), VEHICLE_TEST.md (실차 로그 검증), DOUBLE_OBD.md (다른 OBD 진단기 공존)
 │  └─ sd-card/               앱 로그 SD 복사용 stinger_log.sh, LOG_COPY
@@ -69,14 +69,14 @@
 - 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/ADB.md`](docs/ADB.md).
 
 ### 3. 대시보드 앱 (apps/)
-- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v2.4(versionCode 15) 릴리스 APK 포함.
+- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v2.5(versionCode 16) 릴리스 APK 포함.
 - 블루투스 ELM327(classic SPP)과 USB OBDLink EX(FTDI, Android 4.2.2 사용자 공간 USB-시리얼 드라이버)를 직접 읽습니다.
   - USB 권한 창이 없는 이 내비에서 루트 부팅 훅의 `UsbGrant`가 LGE `IUsbManager.getDeviceList(Bundle)`로 권한을 부여합니다.
 - 표시 값 39개: RPM·속도·기어/락업·부스트(`010B` MAP − `0133` 대기압)·MAF(`0110`)·냉각수·미션오일·소모량/연비·DPF 잔량/온도/차압/재생 추정·TPMS 4바퀴·배터리·외기온 등.
 - 주행/신호 로그 기록과 SD 자동 복사, 스팅어 엠블럼 플로팅 진입점 포함.
 - 다른 OBD 진단기 공존(v2.2): 응답에 남의 프레임이 섞이면 능동 요청을 멈추고 ATMA로 엿들어(`ATCRA7EX` 필터, 10초 조용하면 능동 재시도) 같은 항목 값을 갱신합니다. 상세·실차 확인 항목은 [`apps/docs/DOUBLE_OBD.md`](apps/docs/DOUBLE_OBD.md).
-- UI 강화(v2.3/v2.4): `신호 확인 → 연결`에서 켜면 RPM 오름/내림·고회전과 부스트·DPF 잔량 바·숫자, 에코 화면이 수치에 따라 색·끝 띠·잔상으로 강조됩니다(기본 꺼짐, 설정 저장). 디젤 기준(RPM 2500~4000, DPF 12~18 g·재생 시도 16 g 선, 냉각수 85~95°C 정상).
-- 자동 화면(v2.4): 설정을 나가거나 10초 조용한 뒤 주행→DPF→에코→타이어를 5초마다 순환합니다. 순환 중 페이지를 고르면 그 페이지로 가고 자동 화면이 꺼집니다. 화면 갱신은 4fps.
+- UI 강화(v2.3~v2.5): `신호 확인 → 연결`에서 켜면 RPM 오름/내림·고회전과 부스트·DPF 잔량 바·숫자, 에코 화면이 수치에 따라 색·끝 띠·잔상으로 강조됩니다(기본 꺼짐, 설정 저장). 디젤 기준(RPM 2200~3500·빨강 약 3000부터, DPF 12~18 g·재생 시도 16 g 선, 냉각수 85~95°C 정상).
+- 자동 화면(v2.4/v2.5): 설정에서 켜고 10초 안에 다른 페이지로 이동하거나 10초가 지나면 주행→DPF→에코→타이어를 5초마다 순환합니다. 순환 중 페이지를 고르면 그 페이지로 가고 자동 화면이 꺼집니다. 화면 갱신은 4fps, 하단 탭은 5개(정비 페이지 삭제).
 - 자세한 기능·요청 타임테이블·빌드/설치·실차 검증은 [`apps/README.md`](apps/README.md), [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md).
 
 ### 4. 현재 검증 상태
@@ -87,6 +87,7 @@
 - 앱 v2.2: 다른 OBD 진단기 공존(응답 혼입 파서 보강·ATMA 엿듣기·10초 백오프) — PC 시험 완료(CoreTest 568 checks, 로그 재생 103 checks), 실차 ATMA 동작은 다음 주행에서 확인 필요
 - 앱 v2.3: UI 강화 효과(설정에서 켜기/끄기, RPM·부스트·DPF 바와 숫자 강조) — CoreTest 589 checks, PC 렌더 확인, 실차 화면 확인 필요
 - 앱 v2.4: 4fps 갱신·디젤 기준 강조·에코 강조·자동 화면 — CoreTest 659 checks, PC 렌더 확인, 실차 확인 필요
+- 앱 v2.5: 자동 화면 시작 조건(설정 10초·이탈)·RPM 2200~3500 기준·정비 페이지 삭제 — CoreTest 656 checks, PC 렌더 확인, 실차 확인 필요
 - ROM과 앱의 경계: ROM은 `rom/`(SYST 부팅 스크립트·검증 도구), 앱은 `apps/`(APK 소스·릴리스·앱 문서)
 - 상세 수치: [`VALIDATION.json`](VALIDATION.json), [`rom/build/MANIFEST_V1.json`](rom/build/MANIFEST_V1.json)
 

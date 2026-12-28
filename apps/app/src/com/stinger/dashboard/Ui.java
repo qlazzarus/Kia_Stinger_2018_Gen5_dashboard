@@ -11,14 +11,12 @@ import com.stinger.dashboard.core.Cfg;
 import com.stinger.dashboard.core.Fmt;
 import com.stinger.dashboard.core.Item;
 import com.stinger.dashboard.core.Items;
-import com.stinger.dashboard.core.Maint;
 import com.stinger.dashboard.core.Model;
 import com.stinger.dashboard.core.Obd;
 import com.stinger.dashboard.core.Src;
 import com.stinger.dashboard.core.UiFx;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
@@ -28,12 +26,14 @@ import java.util.List;
  */
 final class Ui {
     static final int W = 800, H = 425;
-    private static final int DRIVE = 0, DPF = 1, ECO = 2, TYRE = 3, MNT = 4, SIG = 5, LINK = 5;
-    private static final int[] TAB_W = {90, 176, 96, 160, 118, 160};
-    private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "정비", "신호 확인"};
+    private static final int DRIVE = 0, DPF = 1, ECO = 2, TYRE = 3, SIG = 4;
+    /** 신호 확인 화면 안의 그룹 번호(주행·연료·DPF·타이어·배터리·기타·연결). 탭 번호와 다르다. */
+    private static final int LINK = 5;
+    private static final int[] TAB_W = {106, 206, 112, 188, 188};
+    private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "2.4";
+    private static final String VERSION = "2.5";
 
     private final Core core;
     private final Model m;
@@ -44,7 +44,6 @@ final class Ui {
     private int tab, grp;
     private Edit ed;
     private Pad pad;
-    private MaintEdit mt;
     private boolean obdView;
     private String saved = "", note = "";
     private double rpmBar, boostBar, rpmGhost, boostGhost;
@@ -80,11 +79,6 @@ final class Ui {
         int tab;
     }
 
-    private static final class MaintEdit {
-        Maint c;
-        boolean done;
-    }
-
     Ui(Core core, View view) {
         this.core = core;
         this.view = view;
@@ -104,7 +98,7 @@ final class Ui {
     }
 
     static boolean repeats(String a) {
-        return a.startsWith("mul:") || a.startsWith("add:") || a.startsWith("mev:") || a.startsWith("mmo:") || a.startsWith("mat:") || a.equals("d:b");
+        return a.startsWith("mul:") || a.startsWith("add:") || a.equals("d:b");
     }
 
     boolean back() {
@@ -116,10 +110,6 @@ final class Ui {
             act("cancel");
             return true;
         }
-        if (mt != null) {
-            mt = null;
-            return true;
-        }
         if (obdView) {
             obdView = false;
             return true;
@@ -129,7 +119,7 @@ final class Ui {
 
     /** 지금 열려 있는 것. 달라지면 단추 자리가 통째로 바뀐 것이다. */
     int layer() {
-        return (ed != null ? 1 : 0) + (mt != null ? 2 : 0) + (pad != null ? 4 : 0) + (obdView ? 8 : 0);
+        return (ed != null ? 1 : 0) + (pad != null ? 4 : 0) + (obdView ? 8 : 0);
     }
 
     /** 달리기 시작했거나 다른 화면으로 가면 고치던 것을 저장하지 않고 닫는다. */
@@ -137,10 +127,9 @@ final class Ui {
         boolean can = m.parked();
         if (ed != null && ed.back && tab == SIG && !can) tab = DRIVE;
         if (tab != SIG || !can) ed = null;
-        if (tab != MNT || !can) mt = null;
         if (tab != SIG || !can) obdView = false;
-        if (pad != null && (!can || pad.tab != tab || ed == null && mt == null && tab != ECO)) pad = null;
-        if (tab != SIG && tab != MNT) saved = "";
+        if (pad != null && (!can || pad.tab != tab || ed == null && tab != ECO)) pad = null;
+        if (tab != SIG) saved = "";
     }
 
     void act(String a) {
@@ -151,8 +140,6 @@ final class Ui {
             m.s.autoShow = false;
             m.save = true;
             note = "자동 화면을 멈췄습니다";
-        } else if (!auto.active()) {
-            auto.touch(aNow);
         }
         int n = a.indexOf(':');
         String k = n < 0 ? a : a.substring(0, n), v = n < 0 ? "" : a.substring(n + 1);
@@ -224,20 +211,10 @@ final class Ui {
             note = m.s.autoShow ? "자동 화면을 켰습니다 — 설정을 나가거나 10초 뒤 5초마다 순환합니다" : "자동 화면을 껐습니다";
             saved = "";
         }
-        else if (k.equals("mopen") || k.equals("mdone")) {
-            for (Maint x : m.maint) {
-                if (!x.id.equals(v)) continue;
-                mt = new MaintEdit();
-                mt.c = x.copy();
-                mt.done = k.equals("mdone");
-                if (mt.done) stamp(mt.c);
-            }
-            saved = "";
-        } else if (k.equals("pad")) openPad(v);
+        else if (k.equals("pad")) openPad(v);
         else if (k.equals("padx")) pad = null;
         else if (k.equals("padok")) padDone();
         else if (k.equals("d")) digit(v);
-        else if (mt != null) maintAct(k, v);
         else if (ed != null) editAct(k, v);
     }
 
@@ -261,29 +238,6 @@ final class Ui {
     private int odo() {
         double o = m.shown("odo");
         return Double.isNaN(o) ? m.s.lastOdo : (int) Math.round(o);
-    }
-
-    /** 지금 거리와 이번 달을 넣는다. 모르는 것은 비운다. 예전 기록을 남기면 방금 바꾸고도 지난 것으로 나온다. */
-    private void stamp(Maint c) {
-        c.last = odo() >= 0 ? odo() : -1;
-        c.at = m.month > 0 ? m.month : -1;
-    }
-
-    private void maintAct(String k, String v) {
-        Maint c = mt.c;
-        if (k.equals("cancel")) mt = null;
-        else if (k.equals("save")) {
-            for (Maint x : m.maint) if (x.id.equals(c.id)) x.set(c);
-            m.save = true;
-            saved = c.name;
-            mt = null;
-        } else if (k.equals("mnow")) stamp(c);
-        else if (k.equals("reset")) {
-            c.every = c.defEvery;
-            c.months = c.defMonths;
-        } else if (k.equals("mev")) c.every = Math.max(0, Math.min(300000, c.every + Integer.parseInt(v)));
-        else if (k.equals("mmo")) c.months = Math.max(0, Math.min(240, c.months + Integer.parseInt(v)));
-        else if (k.equals("mat") && m.month > 0) c.at = c.at < 0 ? m.month : Math.max(2000 * 12, Math.min(m.month, c.at + Integer.parseInt(v)));
     }
 
     private static double lim(double v, double lo, double hi) {
@@ -357,10 +311,6 @@ final class Ui {
             else if (f.equals("start")) s = Double.isNaN(start()) ? "" : plain(Math.rint(start() * 10) / 10);
             else if (f.equals("left")) s = Double.isNaN(left()) ? "" : plain(Math.rint(left() * 10) / 10);
             else return;
-        } else if (mt != null) {
-            if (f.equals("every")) s = "" + mt.c.every;
-            else if (f.equals("last")) s = mt.c.last < 0 ? "" : "" + mt.c.last;
-            else return;
         } else return;
         pad(f, s);
     }
@@ -390,7 +340,7 @@ final class Ui {
     }
 
     private boolean whole() {
-        return pad.f.equals("km") || pad.f.equals("price") || pad.f.equals("every") || pad.f.equals("last");
+        return pad.f.equals("km") || pad.f.equals("price");
     }
 
     private double padLo() {
@@ -403,7 +353,6 @@ final class Ui {
         if (pad.f.equals("start")) return 99;
         if (pad.f.equals("left")) return Items.TANK;
         if (pad.f.equals("price")) return 9999;
-        if (pad.f.equals("every")) return 300000;
         return odo() < 0 ? 999999 : odo();
     }
 
@@ -437,9 +386,6 @@ final class Ui {
         if (f.equals("price")) {
             m.s.price = (int) v;
             m.save = true;
-        } else if (mt != null) {
-            if (f.equals("every")) mt.c.every = (int) v;
-            else if (f.equals("last")) mt.c.last = (int) v;
         } else if (ed != null) {
             Cfg was = ed.c.copy();
             if (f.equals("mul")) ed.c.mul = v;
@@ -463,7 +409,7 @@ final class Ui {
         if (m.s.autoShow != auto.on()) auto.set(m.s.autoShow, now);
         guard();
         // 자동 화면: 설정을 나갔거나 10초 조용하면 시작하고, 5초마다 주행→DPF→에코→타이어로 넘긴다
-        int nt = auto.tick(now, tab, SIG, ed != null || pad != null || mt != null || obdView);
+        int nt = auto.tick(now, tab, SIG, ed != null || pad != null || obdView);
         if (nt != tab) {
             tab = nt;
             saved = "";
@@ -477,7 +423,6 @@ final class Ui {
             case DPF: dpf(); break;
             case ECO: if (pad != null) padView(); else eco(); break;
             case TYRE: tyre(); break;
-            case MNT: if (pad != null) padView(); else if (mt != null) maintEdit(); else maintList(); break;
             default: if (pad != null) padView(); else if (ed != null) edit(); else if (obdView) obdPage(); else signals(); break;
         }
         tabs();
@@ -485,15 +430,11 @@ final class Ui {
 
     private void tabs() {
         g.rect(0, 373, W, 1, 0, Gx.LINE);
-        boolean rg = m.shown("regen") > .5, late = false;
-        for (Maint x : m.maint) {
-            Maint.Left l = x.left(odo(), m.month);
-            if (l != null && l.late) late = true;
-        }
+        boolean rg = m.shown("regen") > .5;
         float x = 0;
         for (int i = 0; i < TAB.length; i++) {
-            boolean on = i == tab, alert = i == DPF && rg || i == MNT && late;
-            String s = i == DPF && rg ? "▲ DPF 재생 중" : i == MNT && late ? "▲ 정비" : TAB[i];
+            boolean on = i == tab, alert = i == DPF && rg;
+            String s = i == DPF && rg ? "▲ DPF 재생 중" : TAB[i];
             if (("tab:" + i).equals(press)) g.rect(x, 374, TAB_W[i], 51, 0, Gx.CARD);
             if (on) g.rect(x, 373, TAB_W[i], 3, 0, Gx.ACCENT);
             g.text(s, x + TAB_W[i] / 2f, 407, 20, alert ? Gx.WARN : on ? Gx.INK : Gx.DIM, on || alert, Gx.CENTER, TAB_W[i] - 10);
@@ -573,7 +514,7 @@ final class Ui {
         g.rect(16, 12, 768, 22, 4, Gx.TRACK);
         float bw = (float) Math.min(768, rpmBar / 5000 * 768);
         float gw = (float) Math.min(768, rpmGhost / 5000 * 768);
-        int col = !fx ? Gx.FILL : rpmHeat >= .66 ? Gx.ACCENT : rpmTrend == UiFx.UP ? Gx.WARN : rpmTrend == UiFx.DOWN ? Gx.VAC : Gx.FILL;
+        int col = !fx ? Gx.FILL : rpmHeat >= UiFx.HOT_AT ? Gx.ACCENT : rpmTrend == UiFx.UP ? Gx.WARN : rpmTrend == UiFx.DOWN ? Gx.VAC : Gx.FILL;
         // UI 강화: 내려갈 때 막대 색을 따라가는 옅은 꼬리를 막대 뒤에 남긴다
         if (fx && gw >= 8 && gw > bw + 3) g.rect(16 + bw - 1, 12, gw - bw + 1, 22, 4, UiFx.mix(col, Gx.BG, .55));
         if (bw >= 8) {
@@ -599,7 +540,7 @@ final class Ui {
         lab("rpm", 468, 110, Gx.RIGHT);
         int rpmInk = Gx.INK;
         if (fx && !Double.isNaN(rpm)) {
-            if (rpmHeat >= .66) rpmInk = Gx.ACCENT;
+            if (rpmHeat >= UiFx.HOT_AT) rpmInk = Gx.ACCENT;
             else if (rpmTrend == UiFx.UP) rpmInk = Gx.WARN;
             else if (rpmTrend == UiFx.DOWN) rpmInk = Gx.VAC;
         }
@@ -670,7 +611,7 @@ final class Ui {
         float w = Double.isNaN(soot) ? 0 : (float) (Math.min(UiFx.SOOT_BAR, soot) / UiFx.SOOT_BAR * 386);
         if (w >= 8) {
             double sh = fx ? UiFx.sootHeat(soot) : 0;
-            int sootCol = !fx ? Gx.FILL : sh >= .6 ? Gx.ACCENT : sh > 0 ? Gx.WARN : Gx.FILL;
+            int sootCol = !fx ? Gx.FILL : sh >= UiFx.HOT_AT ? Gx.ACCENT : sh > 0 ? Gx.WARN : Gx.FILL;
             g.rect(32, 152, w, 18, 4, sootCol);
             if (fx && sh > 0) {
                 float cap = 3 + (float) (UiFx.pulse(now) * 4 * sh);
@@ -705,7 +646,7 @@ final class Ui {
         int bInk = Gx.INK;
         if (fx && !Double.isNaN(b)) {
             if (boostBar < 0) bInk = Gx.VAC;
-            else if (bh >= .6) bInk = Gx.ACCENT;
+            else if (bh >= UiFx.HOT_AT) bInk = Gx.ACCENT;
             else if (bh > 0) bInk = Gx.WARN;
         }
         g.val(m.text("boost"), "bar", 768, 271, 38, 18, bInk, Gx.RIGHT, 220);
@@ -714,7 +655,7 @@ final class Ui {
         float zero = 30 + 246, bx = 30 + (float) ((Math.max(-0.8, Math.min(1.6, boostBar)) + 0.8) / 2.4 * 738);
         int bCol = Gx.FILL;
         if (!Double.isNaN(b)) {
-            bCol = !fx ? (boostBar < 0 ? Gx.VAC : Gx.FILL) : boostBar < 0 ? Gx.VAC : bh >= .6 ? Gx.ACCENT : bh > 0 ? Gx.WARN : Gx.FILL;
+            bCol = !fx ? (boostBar < 0 ? Gx.VAC : Gx.FILL) : boostBar < 0 ? Gx.VAC : bh >= UiFx.HOT_AT ? Gx.ACCENT : bh > 0 ? Gx.WARN : Gx.FILL;
         }
         if (fx) {
             // 잔상은 막대 색을 배경 쪽으로 어둡게 섞은 색
@@ -931,83 +872,6 @@ final class Ui {
         g.val(t, "°C", l + pw + sw + 28, b, 50, 18, ink("tt" + i), Gx.LEFT, 160);
     }
 
-    // ---- 정비
-
-    private static int color(Maint.Left l) {
-        return l.late ? Gx.LATE : l.soon ? Gx.WARN : Gx.INK;
-    }
-
-    private static String unit(boolean km, int v) {
-        return (km ? "km " : "개월 ") + (v < 0 ? "지남" : "남음");
-    }
-
-    private void maintBar(Maint.Left l, float x, float y, float w) {
-        g.rect(x, y, w, 6, 3, Gx.TRACK);
-        if (l == null) return;
-        float b = (float) Math.max(0, Math.min(1, l.part)) * w;
-        if (b >= 3) g.rect(x, y, b, 6, 3, l.soon ? Gx.WARN : Gx.FILL);
-    }
-
-    private static String every(Maint c) {
-        String a = c.every > 0 ? Fmt.comma(c.every) + " km" : "", b = c.months > 0 ? c.months + "개월" : "";
-        return a.length() + b.length() == 0 ? "주기 없음" : a + (a.length() > 0 && b.length() > 0 ? " 또는 " : "") + b + "마다";
-    }
-
-    private void maintList() {
-        final int odo = odo();
-        boolean can = m.parked(), live = !Double.isNaN(m.shown("odo"));
-        float w = g.text("누적 거리", 16, 29, 17, Gx.DIM, false, Gx.LEFT, 120);
-        w += 8 + g.val(odo < 0 ? null : Fmt.comma(odo), "km", 16 + w + 8, 30, 20, 17, Gx.INK, Gx.LEFT, 200);
-        if (!live) lab(odo < 0 ? "(아직 받지 못함)" : "(마지막으로 받은 값)", 16 + w + 8, 29, Gx.LEFT);
-        lab(saved.length() > 0 ? "저장했습니다: " + saved : can ? "항목을 누르면 고칠 수 있습니다" : "정차하면 고칠 수 있습니다", 784, 29, Gx.RIGHT);
-
-        Maint[] a = m.maint.clone();
-        Arrays.sort(a, new Comparator<Maint>() {
-            @Override public int compare(Maint x, Maint y) {
-                Maint.Left p = x.left(odo, m.month), q = y.left(odo, m.month);
-                return Double.compare(p == null ? 9 : p.part, q == null ? 9 : q.part);
-            }
-        });
-        Maint h = a[0];
-        Maint.Left l = h.left(odo, m.month);
-        g.rect(16, 44, 262, 317, 6, Gx.PANEL);
-        lab(l == null ? "기록을 넣어 주세요" : "가장 먼저 할 것", 30, 74, Gx.LEFT);
-        g.text(h.name, 30, 107, 26, Gx.INK, true, Gx.LEFT, 234);
-        if (l != null) {
-            float x = 30;
-            if (l.late || l.soon) x += g.text("▲", x, 160, 28, color(l), true, Gx.LEFT, 40) + 6;
-            g.val(Fmt.comma(Math.abs(l.value)), unit(l.km, l.value), x, 160, 46, 18, color(l), Gx.LEFT, 264 - x);
-            maintBar(l, 30, 177, 234);
-            lab(every(h), 30, 212, Gx.LEFT);
-            if (h.last >= 0) lab("마지막 " + Fmt.comma(h.last) + " km", 30, 238, Gx.LEFT);
-        } else {
-            lab("교환 기록이 없습니다", 30, 144, Gx.LEFT);
-            lab(every(h), 30, 170, Gx.LEFT);
-        }
-        key(30, 291, 148, 56, "mdone:" + h.id, "교환했어요", can && odo >= 0 ? GO : OFF);
-        key(186, 291, 78, 56, "mopen:" + h.id, "고치기", can ? 0 : OFF);
-        for (int i = 1; i < a.length; i++) {
-            float x = 288 + (i - 1) % 2 * 253, y = 44 + (i - 1) / 2 * 109;
-            card(a[i], a[i].left(odo, m.month), x, y, can);
-        }
-    }
-
-    private void card(Maint c, Maint.Left l, float x, float y, boolean can) {
-        boolean down = can && spot(x, y, 243, 99, "mopen:" + c.id);
-        g.rect(x, y, 243, 99, 6, !can ? Gx.PANEL : down ? Gx.EDGE : Gx.CARD);
-        if (can) g.frame(x, y, 243, 99, 6, Gx.EDGE);
-        float o = 0;
-        if (l != null && l.hasOther) o = g.text("또는 " + Fmt.comma(Math.abs(l.other)) + (l.km ? "개월" : " km") + (l.other < 0 ? " 지남" : ""), x + 230, y + 26, 16, Gx.DIM, false, Gx.RIGHT, 120) + 8;
-        g.text(c.name, x + 13, y + 26, 18, Gx.INK, false, Gx.LEFT, 217 - o);
-        if (l == null) g.text(c.every > 0 || c.months > 0 ? "기록 없음" : "주기 없음", x + 13, y + 60, 20, Gx.DIM, false, Gx.LEFT, 200);
-        else {
-            float s = x + 13;
-            if (l.late || l.soon) s += g.text("▲", s, y + 62, 20, color(l), true, Gx.LEFT, 40) + 5;
-            g.val(Fmt.comma(Math.abs(l.value)), unit(l.km, l.value), s, y + 63, 28, 18, color(l), Gx.LEFT, x + 230 - s);
-        }
-        maintBar(l, x + 13, y + 80, 217);
-    }
-
     private void head(String title, String s, boolean warn) {
         g.text(title, 16, 34, 20, Gx.INK, true, Gx.LEFT, 330);
         g.text(s, 784, 34, 16, warn ? Gx.WARN : Gx.DIM, false, Gx.RIGHT, 430);
@@ -1030,32 +894,6 @@ final class Ui {
             g.text(v, x + w / 2, y + 33, size, Gx.INK, true, Gx.CENTER, mw - 8);
         } else key(x + side + 4, y, mw, 52, "pad:" + padKey, v, f | BOLD);
         key(x + w - side, y, side, 52, a + ":" + amount, "+", f | BIG);
-    }
-
-    private void maintEdit() {
-        Maint c = mt.c;
-        int odo = odo();
-        Maint.Left l = c.left(odo, m.month);
-        head(c.name + " 기록", mt.done ? "지금 거리와 날짜를 넣었습니다. 맞으면 저장하세요" : parkedNote(), mt.done || blind());
-        String[] n = {"교환 주기", "기간", "마지막 교환", "교환한 때"};
-        for (int i = 0; i < 4; i++) lab(n[i], 16, 82 + i * 62, Gx.LEFT);
-        step(112, 50, 414, 60, "mev", "1000", c.every > 0 ? Fmt.comma(c.every) + " km" : "거리 안 봄", "every", 0, 20);
-        step(112, 112, 414, 60, "mmo", "1", c.months > 0 ? c.months + "개월" : "기간 안 봄", null, 0, 20);
-        key(112, 174, 414, 52, "pad:last", c.last < 0 ? "눌러서 거리 넣기" : Fmt.comma(c.last) + " km", BOLD);
-        step(112, 236, 414, 60, "mat", "1", m.month == 0 ? "시계가 맞지 않음" : c.at < 0 ? "기록 없음" : c.at / 12 + "년 " + (c.at % 12 + 1) + "월", null, m.month == 0 ? OFF : 0, 20);
-
-        g.rect(540, 50, 244, 238, 6, Gx.PANEL);
-        if (c.last >= 0 && odo >= 0) g.text("교환 후 " + Fmt.comma(odo - c.last) + " km 달림", 662, 78, 17, Gx.DIM, false, Gx.CENTER, 224);
-        if (c.at >= 0 && m.month > 0) g.text(m.month - c.at + "개월 지남", 662, 103, 17, Gx.DIM, false, Gx.CENTER, 224);
-        g.text("다음 교환까지", 662, 140, 17, Gx.DIM, false, Gx.CENTER, 224);
-        if (l == null) g.val(null, null, 662, 178, 34, 0, Gx.INK, Gx.CENTER, 220);
-        else {
-            g.val(Fmt.comma(Math.abs(l.value)), unit(l.km, l.value), 662, 178, 34, 18, color(l), Gx.CENTER, 222);
-            if (l.hasOther) g.text("또는 " + Fmt.comma(Math.abs(l.other)) + (l.km ? "개월 " : " km ") + (l.other < 0 ? "지남" : "남음"), 662, 205, 17, Gx.DIM, false, Gx.CENTER, 224);
-        }
-        boolean now = odo >= 0 && c.last == odo && (m.month == 0 || c.at == m.month);
-        key(552, 228, 220, 48, "mnow", "지금 교환했어요", odo < 0 && m.month == 0 ? OFF : now ? ON : 0);
-        foot("처음 주기로");
     }
 
     private void foot(String reset) {
@@ -1337,18 +1175,10 @@ final class Ui {
             title = "지금 남은 양";
             help = "계기판 눈금을 보고 넣습니다. 그다음부터 쓴 만큼 앱이 뺍니다.";
             u = "L";
-        } else if (f.equals("price")) {
+        } else {
             title = "경유 1 L 값";
             help = "주유한 값을 넣습니다. 이번 주행 기름값도 새 값으로 다시 계산합니다.";
             u = "원";
-        } else if (f.equals("every")) {
-            title = mt.c.name + " 교환 주기";
-            help = "몇 km마다 바꿀지 넣습니다. 0을 넣으면 거리는 보지 않습니다.";
-            u = "km";
-        } else {
-            title = mt.c.name + " 마지막 교환";
-            help = "바꿨을 때의 누적 거리를 넣습니다." + (odo() < 0 ? "" : " 지금 누적 거리보다 클 수 없습니다.");
-            u = "km";
         }
         boolean ok = padOk();
         g.text(title, 16, 34, 20, Gx.INK, true, Gx.LEFT, 376);
