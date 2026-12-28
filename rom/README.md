@@ -1,0 +1,84 @@
+# Stinger 2018 Gen5 ROM (SYST-only modification)
+
+ROM modification and SD boot-hook tooling for the 2018 Kia Stinger head unit
+(LGE `koecn`, TCC893X, Android 4.2.2, firmware `CK.KOR.SOP.061.250114.STD_M`).
+
+> This folder does **not** contain any firmware image, `.ver` manifest, or map data.
+> Build output (`upgrade.lgk`, `Stinger_Navigation.ver`) is generated locally from a
+> stock package and must not be committed.
+
+## Contents
+
+- `build/changebootpart.sh` — modified `/system/bin/changebootpart.sh` (1412 B, same size
+  as stock). Its only code change: at boot completion, in a background subshell, wait up
+  to 30 s for `/storage/sdcard1/stinger_hook.sh` and run it via `/system/bin/sh`; if the
+  hook is missing, restore stock host/CarPlay state. Original auto-mode logic is preserved.
+- `build/stinger_hook.sh` — SD hook v1 (ADB switch only).
+- `build/stinger_hook_v2.sh` — SD hook v2 (ADB switch + `dashboard.apk` auto
+  install/update/launch; install success is confirmed from `pm install` output `Success`).
+- `build/build_rom_v1.py` — builds ROM V1 from a stock `upgrade.lgk` and decrypted
+  plaintext, patches SYST / TER FNV / `.ver`, and writes a manifest.
+- `build/FnvTool.java` — FNV-1a 32-bit helper used for TER hash slot verification.
+- `build/MANIFEST_V1.json` — checksums of the built V1 ROM (for reference; binary not included).
+- `docs/STINGER_BUILD_PLAN.md` — build/verification/ADB/CarPlay plan.
+- `docs/stinger_upgrade_lgk_analysis_report.md` — full static analysis of the LGK
+  verification pipeline (AES-CTR container, FNV integrity, SHA-256 partition trailer,
+  RSA only on the separate OTA `update.zip` path, etc.).
+
+## What the ROM changes (V1)
+
+Only the **SYST** partition is modified:
+
+1. `/system/bin/changebootpart.sh` replaced in-place (1412 B, identical size, ext4
+   metadata untouched).
+2. SYST SHA-256 trailer (last 0x20 B of the SYST record) recomputed.
+3. TER FNV-1a slot `TER+0x40a+(TER[0x404]%1000)` = `TER+0x7bd` updated to the new
+   ciphertext-body FNV.
+4. `Stinger_Navigation.ver` line 2 CRC32 updated.
+
+All other partitions (RECO, BOOT, BIMG, SNAP, SSNP, VTTS, MICO), the main header
+(version/fingerprint), partition offsets/sizes, and file size remain identical to stock.
+No boot image, kernel, recovery, or bootloader change is made.
+
+Reference values for the built V1 ROM are in `build/MANIFEST_V1.json` (build output is
+not stored in this repository).
+
+## SD card layout (verified on the actual unit)
+
+`Navigation Updater` copies the contents of `NaU\Stinger_Navigation` **directly to the SD
+root** (no `Stinger_Navigation` folder):
+
+```
+SD root (= /storage/sdcard1)
+├─ upgrade.lgk               ← built ROM (replace stock)
+├─ Stinger_Navigation.ver    ← rebuilt CRC32 (replace stock)
+├─ stinger_hook.sh           ← SD boot hook (v1 or v2)
+├─ dashboard.apk             ← dashboard app (used by hook v2)
+├─ ADB_ON                    ← optional dev flag; create empty file to enable USB ADB
+├─ BIN/ DATA/ vr2_6/ swversion/   ← stock map data (untouched)
+└─ HKMC_Navi_LCN.apk
+```
+
+Do **not** run the PC `Navigation Updater` "copy to SD" on a modified folder; its copy
+stage verifies `.ver`/files against server INF metadata. Copy stock first, then replace
+the two files directly on the SD card.
+
+## Boot hook behavior
+
+- `ADB_ON` present: USB device ADB mode (`usb_device`, `persist.sys.usb.config=mtp,adb`,
+  `setusbmode device`, `/data/ATSON` created), re-checked after 8 s.
+- `ADB_ON` absent: restore stock host/CarPlay (`iap2,ncm`, `setusbmode host`, stop adbd,
+  remove `/data/ATSON` and `/data/system/usb_mode.dat`), re-checked after 8 s.
+- Hook v2 also: reads `/storage/sdcard1/dashboard.apk`, compares `busybox md5sum` with
+  `/data/local/stinger/dashboard.md5`, runs `pm install -r` only when missing/changed
+  (stores md5 only when `pm install` outputs `Success`), then starts
+  `com.stinger.dashboard/.MainActivity` each boot (retries up to 4 times).
+- Log: `/data/local/stinger/hook.log`.
+
+## Known limitations
+
+- Built and verified on PC (round-trip decrypt/unpack, FNV, SYST trailer, `.ver` CRC32),
+  and V1 was flashed on the test unit; always keep the stock ROM for recovery.
+- Never flash while power is unstable; do not remove the SD card during update.
+- `upgrade.lgk` itself contains no external RSA signature on the LGK path; RSA signature
+  verification (`res/keys`) exists only for the separate OTA `update.zip` path.

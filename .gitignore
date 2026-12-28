@@ -1,0 +1,27 @@
+# Proprietary firmware / map data / build outputs (never commit)
+upgrade.lgk
+upgrade.lgk.*
+*.lgk
+*.decrypted
+*.unpacked/
+Stinger_Navigation.ver
+*.ver
+NaU/
+DATA/
+BIN/
+vr2_6/
+swversion/
+*.apk
+*.keystore
+password.txt
+car-logs/
+logs/
+lgk_out/
+extracted/
+recovery_ramdisk/
+ramdisk2/
+bootimg/
+__pycache__/
+*.pyc
+*.class
+*.log

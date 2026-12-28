@@ -1,0 +1,15 @@
+{
+  "upgrade.lgk_size": 1206704697,
+  "upgrade.lgk_sha256": "384770f518aa20e1a92a74a4914b33648eaa98a4e4a65df8c49cce57e5872347",
+  "upgrade.lgk_crc32_unsigned": 26572380,
+  "upgrade.lgk_crc32_signed": 26572380,
+  "ter_fnv1a": "731da5d4",
+  "ter_selector": "0x7e955953",
+  "ter_idx": 947,
+  "ter_slot_rel": "0x7bd",
+  "syst_sha256_trailer": "d48663d2a1b6267311e26fee7d129fcc8ea36945a0e8fbf6f1275a5de84b86d0",
+  "changebootpart_sha256": "9b28b775281e400e9dda531370622a1badcc8dbc7b7d62faf90087986aaaf840",
+  "stinger_hook_sha256": "e2d4ddd67ee67ac9f82198ba164b52aeb756e5a8963b40b99c0832006738bc22",
+  "stock_ver_line2": "Stinger_Navigation|upgrade.lgk|345947|26572380|1206704697|1",
+  "elapsed_sec": 6.6
+}
