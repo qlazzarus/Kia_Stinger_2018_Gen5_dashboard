@@ -6,6 +6,7 @@ import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.View;
 
+import com.stinger.dashboard.core.AutoShow;
 import com.stinger.dashboard.core.Cfg;
 import com.stinger.dashboard.core.Fmt;
 import com.stinger.dashboard.core.Item;
@@ -32,7 +33,7 @@ final class Ui {
     private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "정비", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "2.3";
+    private static final String VERSION = "2.4";
 
     private final Core core;
     private final Model m;
@@ -47,6 +48,9 @@ final class Ui {
     private boolean obdView;
     private String saved = "", note = "";
     private double rpmBar, boostBar, rpmGhost, boostGhost;
+    /** 막대를 부드럽게 움직일 때 쓰는 지난 그리기 시각(ms). 4fps처럼 간격이 바뀌어도 같은 속도를 유지한다. */
+    private long barAt;
+    private final AutoShow auto = new AutoShow();
 
     private static final class Hit {
         final RectF r;
@@ -141,12 +145,23 @@ final class Ui {
 
     void act(String a) {
         guard();
+        long aNow = SystemClock.elapsedRealtime();
+        // 자동 화면이 도는 중에 사용자가 조작(페이지 선택 등)하면 즉시 자동을 끄고 그 조작을 그대로 처리한다
+        if (auto.active() && auto.pick(aNow)) {
+            m.s.autoShow = false;
+            m.save = true;
+            note = "자동 화면을 멈췄습니다";
+        } else if (!auto.active()) {
+            auto.touch(aNow);
+        }
         int n = a.indexOf(':');
         String k = n < 0 ? a : a.substring(0, n), v = n < 0 ? "" : a.substring(n + 1);
         if (k.equals("tab")) {
             int t = Integer.parseInt(v);
+            boolean start = auto.leave(tab, t, aNow, SIG);
             if (t != tab) saved = "";
             tab = t;
+            if (start && !AutoShow.cycle(tab)) tab = AutoShow.ORDER[0];
             return;
         }
         if (k.equals("grp")) {
@@ -201,6 +216,12 @@ final class Ui {
             m.s.uiFx = !m.s.uiFx;
             m.save = true;
             note = m.s.uiFx ? "UI 강화 효과를 켰습니다 (RPM·부스트·DPF 바와 숫자 강조)" : "UI 강화 효과를 껐습니다 (기본 화면)";
+            saved = "";
+        } else if (k.equals("autoshow")) {
+            m.s.autoShow = !m.s.autoShow;
+            m.save = true;
+            auto.set(m.s.autoShow, aNow);
+            note = m.s.autoShow ? "자동 화면을 켰습니다 — 설정을 나가거나 10초 뒤 5초마다 순환합니다" : "자동 화면을 껐습니다";
             saved = "";
         }
         else if (k.equals("mopen") || k.equals("mdone")) {
@@ -438,7 +459,17 @@ final class Ui {
     void draw(Gx gx, String pressed) {
         g = gx;
         press = pressed;
+        long now = SystemClock.elapsedRealtime();
+        if (m.s.autoShow != auto.on()) auto.set(m.s.autoShow, now);
         guard();
+        // 자동 화면: 설정을 나갔거나 10초 조용하면 시작하고, 5초마다 주행→DPF→에코→타이어로 넘긴다
+        int nt = auto.tick(now, tab, SIG, ed != null || pad != null || mt != null || obdView);
+        if (nt != tab) {
+            tab = nt;
+            saved = "";
+            note = "";
+            guard();
+        }
         hits.clear();
         g.rect(0, 0, W, H, 0, Gx.BG);
         switch (tab) {
@@ -480,9 +511,13 @@ final class Ui {
     }
 
     private void tile(float x, float y, float w, float h, String label, String id, float size, float base) {
+        tile(x, y, w, h, label, id, size, base, ink(id));
+    }
+
+    private void tile(float x, float y, float w, float h, String label, String id, float size, float base, int col) {
         g.rect(x, y, w, h, 6, Gx.PANEL);
         lab(label, x + 14, y + 26, Gx.LEFT);
-        g.val(m.text(id), Items.ALL.get(id).unit, x + 14, y + base, size, 18, ink(id), Gx.LEFT, w - 24);
+        g.val(m.text(id), Items.ALL.get(id).unit, x + 14, y + base, size, 18, col, Gx.LEFT, w - 24);
     }
 
     /** 누를 수 있으면 자리를 등록하고 눌린 모양을 돌려준다. */
@@ -523,27 +558,32 @@ final class Ui {
         double rpm = m.shown("rpm");
         boolean fx = m.s.uiFx;
         long now = SystemClock.elapsedRealtime();
+        long dt = barAt <= 0 ? 100 : Math.max(30, Math.min(500, now - barAt));
+        barAt = now;
+        double norm = 100.0 / dt;               // 오름/내림 판정은 0.1초 기준으로 환산
+        double aBar = 1 - Math.exp(-dt / 144.0);   // 0.1초에 .5만큼 따라가던 속도
+        double aGhost = 1 - Math.exp(-dt / 786.0); // 0.1초에 .12만큼 따라가던 속도
         double oldRpm = rpmBar;
-        rpmBar = Double.isNaN(rpm) ? 0 : rpmBar + (rpm - rpmBar) * .5;
-        double drpm = rpmBar - oldRpm;
-        rpmGhost += (rpmBar - rpmGhost) * .12;
+        rpmBar = Double.isNaN(rpm) ? 0 : rpmBar + (rpm - rpmBar) * aBar;
+        double drpm = (rpmBar - oldRpm) * norm;
+        rpmGhost += (rpmBar - rpmGhost) * aGhost;
         int rpmTrend = UiFx.trend(drpm, UiFx.RPM_STEP);
         double rpmRate = UiFx.rate(drpm, UiFx.RPM_FULL);
         double rpmHeat = fx ? UiFx.rpmHeat(rpm) : 0;
         g.rect(16, 12, 768, 22, 4, Gx.TRACK);
         float bw = (float) Math.min(768, rpmBar / 5000 * 768);
         float gw = (float) Math.min(768, rpmGhost / 5000 * 768);
-        // UI 강화: 내려갈 때 막대 뒤에 옅은 꼬리를 남긴다
-        if (fx && gw >= 8 && gw > bw + 3) g.rect(16 + bw - 1, 12, gw - bw + 1, 22, 4, Gx.TRAIL);
+        int col = !fx ? Gx.FILL : rpmHeat >= .66 ? Gx.ACCENT : rpmTrend == UiFx.UP ? Gx.WARN : rpmTrend == UiFx.DOWN ? Gx.VAC : Gx.FILL;
+        // UI 강화: 내려갈 때 막대 색을 따라가는 옅은 꼬리를 막대 뒤에 남긴다
+        if (fx && gw >= 8 && gw > bw + 3) g.rect(16 + bw - 1, 12, gw - bw + 1, 22, 4, UiFx.mix(col, Gx.BG, .55));
         if (bw >= 8) {
-            int col = !fx ? Gx.FILL : rpmHeat >= .66 ? Gx.ACCENT : rpmTrend == UiFx.UP ? Gx.WARN : rpmTrend == UiFx.DOWN ? Gx.VAC : Gx.FILL;
             g.rect(16, 12, bw, 22, 4, col);
             if (fx) {
-                // 막대 끝의 밝은 띠: 오르내리는 동안 굵어지고, 높은 회전수에서는 숨쉬듯 오르내린다
+                // 막대 끝의 밝은 띠: 막대 색을 밝힌 색. 오르내리는 동안 굵어지고, 높은 회전수에서는 숨쉬듯 오르내린다
                 float cap = 3 + (rpmTrend != UiFx.FLAT ? 5 * (float) rpmRate : 0)
                     + (rpmHeat > 0 ? 4 * (float) (UiFx.pulse(now) * rpmHeat) : 0);
                 cap = Math.min(cap, bw);
-                g.rect(16 + bw - cap, 12, cap, 22, 2, Gx.INK);
+                g.rect(16 + bw - cap, 12, cap, 22, 2, UiFx.mix(col, 0xffffffff, .45));
             }
         }
         if (Double.isNaN(rpm) && core.noEngineSignal()) g.text(NO_ENGINE, 400, 28, 16, Gx.DIM, false, Gx.CENTER, 740);
@@ -584,7 +624,17 @@ final class Ui {
             if (spot(16, 272, 184.5f, 88, "fuel")) g.frame(17, 273, 182.5f, 86, 5, Gx.INK);
             g.frame(16, 272, 184.5f, 88, 6, Gx.EDGE);
         }
-        tile(210.5f, 272, 184.5f, 88, "냉각수", "cool", 42, 70);
+        // 디젤 냉각수 정상 범위 85~95°C: UI 강화일 때만 벗어난 값을 색과 테두리로 강조한다
+        int coolInk = ink("cool"), coolEdge = 0;
+        double cool = m.shown("cool");
+        if (fx && !Double.isNaN(cool)) {
+            int cs = UiFx.coolLevel(cool);
+            if (cs == UiFx.COOL_COLD) { coolInk = Gx.VAC; coolEdge = Gx.VAC; }
+            else if (cs == UiFx.COOL_WARM) { coolInk = Gx.WARN; coolEdge = Gx.WARN; }
+            else if (cs == UiFx.COOL_HOT) { coolInk = Gx.ACCENT; coolEdge = Gx.ACCENT; }
+        }
+        tile(210.5f, 272, 184.5f, 88, "냉각수", "cool", 42, 70, coolInk);
+        if (coolEdge != 0) g.frame(210.5f, 272, 184.5f, 88, 6, coolEdge);
         tile(405, 272, 184.5f, 88, "미션오일", "atf", 42, 70);
         tile(599.5f, 272, 184.5f, 88, vacuum() ? "부스트 (음압)" : "부스트", "boost", 42, 70);
     }
@@ -601,6 +651,11 @@ final class Ui {
         double soot = m.shown("soot"), rg = m.shown("regen"), st = m.s.startG;
         boolean fx = m.s.uiFx;
         long now = SystemClock.elapsedRealtime();
+        long dt = barAt <= 0 ? 100 : Math.max(30, Math.min(500, now - barAt));
+        barAt = now;
+        double norm = 100.0 / dt;
+        double aBar = 1 - Math.exp(-dt / 144.0);
+        double aGhost = 1 - Math.exp(-dt / 786.0);
         g.rect(16, 12, 418, 204, 6, Gx.PANEL);
         lab(sc.ok || sc.src.equals(Cfg.OFF) ? "DPF 잔량" : "DPF 잔량 (확인 전)", 32, 40, Gx.LEFT);
         g.val(m.text("soot"), "g", 32, 116, 84, 18, sc.ok && !m.dim("soot") ? Gx.INK : Gx.DIM, Gx.LEFT, 210);
@@ -612,7 +667,7 @@ final class Ui {
             g.text("가능하면 계속 주행하세요", 418, 66, 16, Gx.DIM, false, Gx.RIGHT, 190);
         } else g.text("재생 안 함", 418, 42, 22, Gx.INK, true, Gx.RIGHT, 180);
         g.rect(32, 152, 386, 18, 4, Gx.TRACK);
-        float w = Double.isNaN(soot) ? 0 : (float) (Math.min(30, soot) / 30 * 386);
+        float w = Double.isNaN(soot) ? 0 : (float) (Math.min(UiFx.SOOT_BAR, soot) / UiFx.SOOT_BAR * 386);
         if (w >= 8) {
             double sh = fx ? UiFx.sootHeat(soot) : 0;
             int sootCol = !fx ? Gx.FILL : sh >= .6 ? Gx.ACCENT : sh > 0 ? Gx.WARN : Gx.FILL;
@@ -620,10 +675,16 @@ final class Ui {
             if (fx && sh > 0) {
                 float cap = 3 + (float) (UiFx.pulse(now) * 4 * sh);
                 cap = Math.min(cap, w);
-                g.rect(32 + w - cap, 152, cap, 18, 2, Gx.INK);
+                g.rect(32 + w - cap, 152, cap, 18, 2, UiFx.mix(sootCol, 0xffffffff, .45));
             }
         }
-        if (!Double.isNaN(st)) g.rect(32 + (float) (Math.min(30, st) / 30 * 386) - 1.5f, 145, 3, 32, 0, Gx.ACCENT);
+        if (fx) {
+            // 디젤 DPF는 16 g을 넘으면 재생을 시도한다(이례적으로 18 g). 그 기준선을 옅게 표시한다
+            float rx = 32 + (float) (UiFx.SOOT_REGEN / UiFx.SOOT_BAR * 386);
+            g.rect(rx - .75f, 145, 1.5f, 32, 0, Gx.EDGE);
+            g.text("재생 시도 16g", rx + 4, 140, 13, Gx.DIM, false, Gx.LEFT, 100);
+        }
+        if (!Double.isNaN(st)) g.rect(32 + (float) (Math.min(UiFx.SOOT_BAR, st) / UiFx.SOOT_BAR * 386) - 1.5f, 145, 3, 32, 0, Gx.ACCENT);
         g.text("0", 32, 196, 16, Gx.DIM, false, Gx.LEFT, 40);
         g.text(Double.isNaN(st) ? "지난 재생 기록 없음" : "지난 재생 시작 " + Fmt.dec(st, 1) + " g", 418, 196, 16, Gx.DIM, false, Gx.RIGHT, 260);
 
@@ -634,9 +695,9 @@ final class Ui {
 
         double b = m.shown("boost");
         double oldBoost = boostBar;
-        boostBar = Double.isNaN(b) ? 0 : boostBar + (b - boostBar) * .5;
-        double db = boostBar - oldBoost;
-        boostGhost += (boostBar - boostGhost) * .12;
+        boostBar = Double.isNaN(b) ? 0 : boostBar + (b - boostBar) * aBar;
+        double db = (boostBar - oldBoost) * norm;
+        boostGhost += (boostBar - boostGhost) * aGhost;
         double bh = fx ? UiFx.boostHeat(b) : 0;
         g.rect(16, 226, 768, 135, 6, Gx.PANEL);
         lab("부스트", 30, 268, Gx.LEFT);
@@ -651,12 +712,16 @@ final class Ui {
         g.rect(30, 285, 738, 14, 0, Gx.TRACK);
         // 실차 최대 부스트 1.53 bar(010B MAP 1바이트 255 kPa 상한), 최저 -0.44 bar → 눈금을 −0.8~+1.6 bar로 맞춘다.
         float zero = 30 + 246, bx = 30 + (float) ((Math.max(-0.8, Math.min(1.6, boostBar)) + 0.8) / 2.4 * 738);
+        int bCol = Gx.FILL;
+        if (!Double.isNaN(b)) {
+            bCol = !fx ? (boostBar < 0 ? Gx.VAC : Gx.FILL) : boostBar < 0 ? Gx.VAC : bh >= .6 ? Gx.ACCENT : bh > 0 ? Gx.WARN : Gx.FILL;
+        }
         if (fx) {
+            // 잔상은 막대 색을 배경 쪽으로 어둡게 섞은 색
             float gx2 = 30 + (float) ((Math.max(-0.8, Math.min(1.6, boostGhost)) + 0.8) / 2.4 * 738);
-            if (Math.abs(gx2 - bx) > 3) g.rect(Math.min(bx, gx2), 285, Math.abs(gx2 - bx), 14, 0, Gx.TRAIL);
+            if (Math.abs(gx2 - bx) > 3) g.rect(Math.min(bx, gx2), 285, Math.abs(gx2 - bx), 14, 0, UiFx.mix(bCol, Gx.BG, .55));
         }
         if (!Double.isNaN(b)) {
-            int bCol = !fx ? (boostBar < 0 ? Gx.VAC : Gx.FILL) : boostBar < 0 ? Gx.VAC : bh >= .6 ? Gx.ACCENT : bh > 0 ? Gx.WARN : Gx.FILL;
             g.rect(Math.min(zero, bx), 285, Math.abs(bx - zero), 14, 0, bCol);
             if (fx) {
                 int bTrend = UiFx.trend(db, UiFx.BOOST_STEP);
@@ -666,7 +731,7 @@ final class Ui {
                     float cap = 3 + (bTrend != UiFx.FLAT ? 5 * (float) bRate : 0)
                         + (bh > 0 ? 4 * (float) (UiFx.pulse(now) * bh) : 0);
                     cap = Math.min(cap, span);
-                    g.rect(boostBar < 0 ? bx : bx - cap, 285, cap, 14, 0, Gx.INK);
+                    g.rect(boostBar < 0 ? bx : bx - cap, 285, cap, 14, 0, UiFx.mix(bCol, 0xffffffff, .45));
                 }
             }
         }
@@ -681,23 +746,35 @@ final class Ui {
 
     // ---- 에코
 
+    private static int ecoColor(int lv) {
+        if (lv == UiFx.ECO_TOP) return UiFx.mix(Gx.TRIP, 0xffffffff, .35);
+        if (lv == UiFx.ECO_GOOD) return Gx.TRIP;
+        if (lv == UiFx.ECO_LOW) return Gx.WARN;
+        if (lv == UiFx.ECO_POOR) return Gx.ACCENT;
+        return Gx.MUTE;
+    }
+
     private void eco() {
         double flow = m.shown("flow"), spd = m.shown("spd"), avg = m.shown("eco"), cost = m.cost(), dist = m.shown("dist");
-        boolean none = Double.isNaN(flow) || Double.isNaN(spd), idle = !none && spd < .5, cut = !none && !idle && flow < .05, rg = m.shown("regen") > .5, can = m.parked();
+        boolean fx = m.s.uiFx, none = Double.isNaN(flow) || Double.isNaN(spd), idle = !none && spd < .5, cut = !none && !idle && flow < .05, rg = m.shown("regen") > .5, can = m.parked();
         double v = none || idle || cut ? Double.NaN : Math.min(99.9, spd / flow);
         boolean good = !Double.isNaN(v) && !Double.isNaN(avg) && v >= avg;
+        int ecoLv = fx && !Double.isNaN(v) ? UiFx.ecoLevel(v, avg) : UiFx.ECO_NONE;
+        int ecoCol = ecoColor(ecoLv);
+        int ecoEdge = ecoLv == UiFx.ECO_TOP || ecoLv == UiFx.ECO_GOOD ? Gx.TRIP : ecoLv == UiFx.ECO_LOW ? Gx.WARN : ecoLv == UiFx.ECO_POOR ? Gx.ACCENT : 0;
         g.rect(16, 12, 452, 166, 6, Gx.PANEL);
+        if (ecoEdge != 0) g.frame(16, 12, 452, 166, 6, ecoEdge);
         lab(idle ? "지금 소모량" : "지금 연비", 30, 38, Gx.LEFT);
         if (cut) g.text("연료 차단", 30, 108, 56, Gx.TRIP, true, Gx.LEFT, 240);
         else if (none) g.val(null, null, 30, 110, 60, 0, Gx.INK, Gx.LEFT, 240);
-        else g.val(idle ? m.text("flow") : Fmt.dec(v, 1), idle ? "L/h" : "km/L", 30, 114, 84, 18, Gx.INK, Gx.LEFT, 240);
+        else g.val(idle ? m.text("flow") : Fmt.dec(v, 1), idle ? "L/h" : "km/L", 30, 114, 84, 18, idle || ecoLv == UiFx.ECO_NONE ? Gx.INK : ecoCol, Gx.LEFT, 240);
         if (none) right2("연료 신호를", "받지 못함", Gx.INK);
         else if (rg) {
             g.text("▲ DPF 재생 중", 454, 42, 22, Gx.WARN, true, Gx.RIGHT, 180);
             g.text("연비가 낮게 나옵니다", 454, 66, 16, Gx.DIM, false, Gx.RIGHT, 180);
         } else if (idle) g.text("정차 중", 454, 42, 22, Gx.INK, true, Gx.RIGHT, 180);
         else if (cut) right2("기름을", "쓰지 않음", Gx.TRIP);
-        else if (!Double.isNaN(avg)) g.text(good ? "평균보다 좋음" : "평균보다 낮음", 454, 42, 22, good ? Gx.TRIP : Gx.INK, true, Gx.RIGHT, 180);
+        else if (!Double.isNaN(avg)) g.text(good ? "평균보다 좋음" : "평균보다 낮음", 454, 42, 22, good ? Gx.TRIP : ecoEdge != 0 ? ecoEdge : Gx.INK, true, Gx.RIGHT, 180);
         float w = g.text("시동 후 평균", 30, 163, 17, Gx.DIM, false, Gx.LEFT, 200);
         g.val(m.text("eco"), "km/L", 30 + w + 8, 163, 22, 16, Gx.INK, Gx.LEFT, 200);
 
@@ -721,6 +798,8 @@ final class Ui {
     }
 
     private void graph(double avg) {
+        boolean fx = m.s.uiFx;
+        long now = SystemClock.elapsedRealtime();
         g.rect(16, 188, 768, 173, 6, Gx.PANEL);
         lab("최근 2분 연비 (km/L)", 30, 214, Gx.LEFT);
         boolean any = false, rg = false;
@@ -729,18 +808,39 @@ final class Ui {
             rg |= m.binRegen[i];
         }
         float x = 770;
-        if (rg) x = legend(x, "DPF 재생", Gx.WARN, false);
-        x = legend(x, "낮음", Gx.MUTE, false);
-        x = legend(x, "평균보다 좋음", Gx.TRIP, false);
-        legend(x, "시동 후 평균", Gx.INK, true);
+        if (fx) {
+            if (rg) x = legend(x, "DPF 재생", Gx.WARN, false);
+            x = legend(x, "아주 낮음", Gx.ACCENT, false);
+            x = legend(x, "평균 미만", Gx.WARN, false);
+            x = legend(x, "평균 이상", Gx.TRIP, false);
+            x = legend(x, "아주 좋음", UiFx.mix(Gx.TRIP, 0xffffffff, .35), false);
+            legend(x, "시동 후 평균", Gx.INK, true);
+        } else {
+            if (rg) x = legend(x, "DPF 재생", Gx.WARN, false);
+            x = legend(x, "낮음", Gx.MUTE, false);
+            x = legend(x, "평균보다 좋음", Gx.TRIP, false);
+            legend(x, "시동 후 평균", Gx.INK, true);
+        }
         float x0 = 72, bw = 698 / 60f, top = 220, zero = top + 100;
         g.rect(x0, top + 10, 698, 1, 0, Gx.LINE);
         g.rect(x0, top + 55, 698, 1, 0, Gx.LINE);
         double avgY = Double.isNaN(avg) || !any ? Double.NaN : zero - Math.min(30, avg) * 3;
         if (!any) g.text("연료 신호를 받으면 그립니다", x0 + 349, top + 84, 16, Gx.DIM, false, Gx.CENTER, 400);
+        if (fx && !Double.isNaN(avgY)) g.rect(x0, (float) avgY + 1.5f, 698, 1, 0, UiFx.mix(Gx.TRIP, Gx.BG, .45));
         for (int i = 0; i < Model.BINS; i++) {
             float v = m.bins[i];
-            if (v > 0) g.rect(x0 + i * bw + 1.3f, zero - v * 3, bw - 2.6f, v * 3, 1.5f, v >= avg ? Gx.TRIP : Gx.MUTE);
+            if (v > 0) {
+                int lv = fx ? UiFx.ecoLevel(v, avg) : UiFx.ECO_NONE;
+                int col = fx ? ecoColor(lv) : v >= avg ? Gx.TRIP : Gx.MUTE;
+                float bh = v * 3, bx = x0 + i * bw + 1.3f, bwd = bw - 2.6f;
+                g.rect(bx, zero - bh, bwd, bh, 1.5f, col);
+                if (fx && lv != UiFx.ECO_NONE && bh > 1) {
+                    int topCol = i == Model.BINS - 1
+                        ? UiFx.mix(col, 0xffffffff, .2 + .45 * UiFx.pulse(now))
+                        : UiFx.mix(col, 0xffffffff, .4);
+                    g.rect(bx, zero - bh, bwd, Math.min(3f, bh), 1.5f, topCol);
+                }
+            }
             if (m.binRegen[i]) g.rect(x0 + i * bw, top + 104, bw + .5f, 5, 0, Gx.WARN);
         }
         g.rect(x0, zero, 698, 1, 0, Gx.MUTE);
@@ -1100,15 +1200,17 @@ final class Ui {
                 y += 30;
             }
         }
-        key(496, 68, 288, 52, "obd", "OBD 어댑터", can ? GO : OFF);
-        g.text("블루투스 어댑터를 찾아 고르고 연결합니다", 498, 137, 15, Gx.DIM, false, Gx.LEFT, 286);
-        key(496, 146, 288, 52, "export", "기록 복사 · 저장 위치 보기", can ? 0 : OFF);
+        key(496, 68, 288, 42, "obd", "OBD 어댑터", can ? GO : OFF);
+        g.text("블루투스 어댑터를 찾아 고르고 연결합니다", 498, 126, 14, Gx.DIM, false, Gx.LEFT, 286);
+        key(496, 132, 288, 42, "export", "기록 복사 · 저장 위치 보기", can ? 0 : OFF);
         String sd = core.rec.sdState();
-        g.text(sd, 498, 215, 15, sd.startsWith("SD 기록됨") ? Gx.TRIP : sd.contains("없음") ? Gx.WARN : Gx.DIM, false, Gx.LEFT, 286);
-        key(496, 224, 140, 52, "log", m.s.log ? "주행 기록 끄기" : "주행 기록 켜기", can ? (m.s.log ? ON : 0) : OFF);
-        key(644, 224, 140, 52, "fx", m.s.uiFx ? "UI 강화 끄기" : "UI 강화 켜기", can ? (m.s.uiFx ? ON : 0) : OFF);
-        g.text("2초마다 기록", 498, 293, 15, Gx.DIM, false, Gx.LEFT, 132);
-        g.text("바·숫자 강조", 646, 293, 15, m.s.uiFx ? Gx.TRIP : Gx.DIM, false, Gx.LEFT, 132);
+        g.text(sd, 498, 190, 14, sd.startsWith("SD 기록됨") ? Gx.TRIP : sd.contains("없음") ? Gx.WARN : Gx.DIM, false, Gx.LEFT, 286);
+        key(496, 196, 140, 42, "log", m.s.log ? "주행 기록 끄기" : "주행 기록 켜기", can ? (m.s.log ? ON : 0) : OFF);
+        key(644, 196, 140, 42, "fx", m.s.uiFx ? "UI 강화 끄기" : "UI 강화 켜기", can ? (m.s.uiFx ? ON : 0) : OFF);
+        g.text("2초마다 기록", 498, 254, 14, Gx.DIM, false, Gx.LEFT, 132);
+        g.text("바·숫자 강조", 646, 254, 14, m.s.uiFx ? Gx.TRIP : Gx.DIM, false, Gx.LEFT, 132);
+        key(496, 264, 288, 42, "autoshow", m.s.autoShow ? "자동 화면 끄기" : "자동 화면 켜기", can ? (m.s.autoShow ? ON : 0) : OFF);
+        g.text("10초 뒤 5초마다 주행·DPF·에코·타이어", 498, 322, 14, m.s.autoShow ? Gx.TRIP : Gx.DIM, false, Gx.LEFT, 286);
         String st = note.length() > 0 ? null : state();
         if (st != null) g.text(st, 16, 351, 17, Gx.WARN, false, Gx.LEFT, 768);
         int n2 = note.indexOf('\n');

@@ -43,7 +43,7 @@ docs/     build, ADB, limitations, research, plan, status, images
 - **SD hook**: `ADB_ON` present → USB device ADB (`usb_device`, `mtp,adb`);
   absent → stock host/CarPlay restore. Hook v2 also installs/updates `dashboard.apk`
   from SD only when missing/changed (MD5 check) and launches it each boot.
-- **Dashboard app (`apps/`)**: `com.stinger.dashboard` v2.3 (versionCode 14). Reads OBD-II via
+- **Dashboard app (`apps/`)**: `com.stinger.dashboard` v2.4 (versionCode 15). Reads OBD-II via
   Bluetooth ELM327 (classic SPP) or USB OBDLink EX (FTDI user-space USB serial on Android 4.2.2).
   RSS/temperature/turbo/DPF/TPMS/battery values, drive CSV + signal logs, SD log copy, floating
   Stinger emblem launcher, USB permission helper (`UsbGrant`). See [`apps/README.md`](apps/README.md).
@@ -52,8 +52,11 @@ docs/     build, ADB, limitations, research, plan, status, images
   ([`apps/docs/DOUBLE_OBD.md`](apps/docs/DOUBLE_OBD.md)). PC-tested; real-car ATMA behaviour is still to be verified.
   v2.3 adds an optional UI emphasis mode (`UI 강화`, off by default, saved in `state.properties`): RPM bar colour/trail/pulse
   for rising/falling/high RPM, boost and DPF soot bar level colours with breathing caps, and matching value colours.
+  v2.4 adds 4 fps redraw with time-based smoothing, diesel thresholds (RPM 2500-4000, DPF 12-18 g with 16 g regen-attempt line,
+  coolant normal 85-95 C), bar-coloured caps/trails, eco-page tier colours, and Auto Display (cycle Drive-DPF-Eco-Tyre every 5 s
+  after leaving settings or 10 s idle; picking a page stops it).
 - **Status**: ROM V1 verified on PC and booted on the test vehicle; SD hook v1/v2 and ADB
-  install verified; app v2.1 USB OBDLink EX verified in long drive logs; app v2.2 other-tester coexistence is PC-tested (CoreTest 568 checks, log replay 103 checks) and pending real-car ATMA validation; app v2.3 UI emphasis is PC-rendered and CoreTest-verified (589 checks)
+  install verified; app v2.1 USB OBDLink EX verified in long drive logs; app v2.2 other-tester coexistence is PC-tested (CoreTest 568 checks, log replay 103 checks) and pending real-car ATMA validation; app v2.3/v2.4 UI emphasis, eco view and Auto Display are PC-rendered and CoreTest-verified (659 checks)
   (`apps/docs/VEHICLE_TEST.md`). See [`VALIDATION.json`](VALIDATION.json).
 
 ## Install / build

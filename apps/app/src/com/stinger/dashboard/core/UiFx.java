@@ -11,12 +11,17 @@ public final class UiFx {
     public static final double RPM_STEP = 6, RPM_FULL = 120;
     public static final double BOOST_STEP = 0.02, BOOST_FULL = 0.25;
 
-    /** 높은 회전수 강조 구간(rpm): 3500부터 시작해 5000(막대 끝)에서 1. */
-    public static final double RPM_HOT = 3500, RPM_TOP = 5000;
+    /** 높은 회전수 강조 구간(rpm, 디젤): 2500부터 시작해 4000에서 1. (빨강 강조는 약 3500부터) */
+    public static final double RPM_HOT = 2500, RPM_TOP = 4000;
     /** 부스트 강조 구간(bar): 0.8부터 시작해 1.5(실차 상한 부근)에서 1. */
     public static final double BOOST_WARM = 0.8, BOOST_TOP = 1.5;
-    /** DPF 잔량 강조 구간(g): 15부터 시작해 30(막대 끝)에서 1. */
-    public static final double SOOT_WARM = 15, SOOT_TOP = 30;
+    /** DPF 잔량 강조 구간(g, 디젤): 12부터 시작해 18에서 1. (재생 시도 16 g부터, 이례적으로 18 g) */
+    public static final double SOOT_WARM = 12, SOOT_TOP = 18;
+    /** DPF 잔량 막대의 최대 눈금(g)과 재생 시도 기준(g). */
+    public static final double SOOT_BAR = 30, SOOT_REGEN = 16;
+    /** 냉각수 정상 범위(°C): 85~95. 그 아래는 차가움(예열), 위는 더움, 105 이상은 과열. */
+    public static final double COOL_LOW = 85, COOL_HIGH = 95, COOL_DANGER = 105;
+    public static final int COOL_NORMAL = 0, COOL_COLD = 1, COOL_WARM = 2, COOL_HOT = 3;
     /** 높은 값일 때 밝은 끝부분이 숨쉬는 주기(ms). */
     public static final long PULSE_MS = 1000;
 
@@ -52,14 +57,48 @@ public final class UiFx {
         return heat(bar, BOOST_WARM, BOOST_TOP);
     }
 
-    /** DPF 잔량 강조 정도(0~1): 15 g부터 30 g까지. NaN은 0. */
+    /** DPF 잔량 강조 정도(0~1): 12 g부터 18 g까지. NaN은 0. */
     public static double sootHeat(double g) {
         return heat(g, SOOT_WARM, SOOT_TOP);
+    }
+
+    /** 냉각수 상태: 85~95 정상, 그 아래 차가움(예열), 그 위 더움, 105 이상 과열. NaN은 정상으로 둔다. */
+    public static int coolLevel(double c) {
+        if (Double.isNaN(c)) return COOL_NORMAL;
+        if (c < COOL_LOW) return COOL_COLD;
+        if (c > COOL_HIGH) return c >= COOL_DANGER ? COOL_HOT : COOL_WARM;
+        return COOL_NORMAL;
+    }
+
+    /** 에코 화면 막대 등급: 평균의 1.15배 이상 아주 좋음, 1배 이상 좋음, 0.5배 이상 낮음, 그 아래 아주 낮음. */
+    public static final double ECO_TOP_AT = 1.15, ECO_POOR_AT = .5;
+    public static final int ECO_NONE = -1, ECO_TOP = 0, ECO_GOOD = 1, ECO_LOW = 2, ECO_POOR = 3;
+
+    public static int ecoLevel(double v, double avg) {
+        if (Double.isNaN(v) || Double.isNaN(avg) || avg <= 0 || v <= 0) return ECO_NONE;
+        double r = v / avg;
+        if (r >= ECO_TOP_AT) return ECO_TOP;
+        if (r >= 1) return ECO_GOOD;
+        if (r >= ECO_POOR_AT) return ECO_LOW;
+        return ECO_POOR;
     }
 
     private static double heat(double v, double warm, double top) {
         if (Double.isNaN(v) || v <= warm) return 0;
         if (v >= top) return 1;
         return (v - warm) / (top - warm);
+    }
+
+    /** 두 색을 섞는다(ARGB 정수). t=0이면 a, 1이면 b. 막대 끝 띠(밝게)와 잔상(배경 쪽으로 어둡게)에 쓴다. */
+    public static int mix(int a, int b, double t) {
+        if (t <= 0) return a;
+        if (t >= 1) return b;
+        int aa = a >>> 24, ar = (a >>> 16) & 255, ag = (a >>> 8) & 255, ab = a & 255;
+        int ba = b >>> 24, br = (b >>> 16) & 255, bg = (b >>> 8) & 255, bb = b & 255;
+        int ca = (int) Math.round(aa + (ba - aa) * t);
+        int cr = (int) Math.round(ar + (br - ar) * t);
+        int cg = (int) Math.round(ag + (bg - ag) * t);
+        int cb = (int) Math.round(ab + (bb - ab) * t);
+        return (ca & 255) << 24 | (cr & 255) << 16 | (cg & 255) << 8 | cb & 255;
     }
 }

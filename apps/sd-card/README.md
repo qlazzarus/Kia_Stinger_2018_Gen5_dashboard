@@ -66,6 +66,8 @@ if [ -f $SD/stinger_log.sh ]; then /system/bin/sh $SD/stinger_log.sh & fi
   ATMA 동작은 실차 검증 전이며, 자세한 내용은 [`../docs/DOUBLE_OBD.md`](../docs/DOUBLE_OBD.md)와 [`../README.md`](../README.md) 0g절에 있습니다.
 - 2026-12-28 v2.3 (versionCode 14): 설정(`신호 확인 → 연결`)에 `UI 강화` 켜기/끄기 추가(기본 꺼짐). 켜면 RPM 오름/내림·고회전, 부스트·DPF 잔량 바와 숫자가 수치에 따라 색·끝 띠·잔상으로 강조됩니다.
   자세한 내용은 [`../README.md`](../README.md) 0h절에 있습니다.
+- 2026-12-28 v2.4 (versionCode 15): 화면 갱신 4fps, 디젤 기준 강조(RPM 2500~4000·DPF 12~18 g·재생 시도 16 g 선·냉각수 85~95°C 정상), 끝 띠·잔상이 막대 색을 따라가고 에코 화면도 UI 강화 시 등급 색으로 다채롭게.
+  설정(`신호 확인 → 연결`)에 자동 화면 추가(설정을 나가거나 10초 뒤 주행→DPF→에코→타이어 5초 순환, 페이지 선택 시 즉시 꺼짐). 자세한 내용은 [`../README.md`](../README.md) 0i절.
 - 자세한 파일별 변경과 OBD 요청표는 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md)에 전부 적었습니다.
 - `LOG_COPY`는 그대로입니다. `stinger_hook.sh`, `stinger_log.sh`는 v1.5에서 바뀌었습니다(최신 파일로 교체 필요).
 

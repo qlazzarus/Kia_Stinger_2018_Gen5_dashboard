@@ -6,9 +6,10 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** 대시보드 화면 전체. 0.1초마다 다시 그린다. */
+/** 대시보드 화면 전체. 0.25초(4fps)마다 다시 그린다. 값은 0.25초 틱과 0.3~0.9초 OBD 폴링으로 바뀌므로 그보다 자주 그릴 필요가 없다.
+ *  막대의 부드러움은 Ui가 실제 경과 시간(dt)으로 계산해 4fps에서도 같은 속도로 움직인다. */
 final class DashView extends View {
-    private static final long FRAME_MS = 100, HOLD_MS = 450, REPEAT_MS = 110, QUIET_MS = 350;
+    private static final long FRAME_MS = 250, HOLD_MS = 450, REPEAT_MS = 110, QUIET_MS = 350;
 
     private final Ui ui;
     private final Gx g = new Gx();

@@ -5,9 +5,9 @@
 
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
-- 현재 릴리스: **v2.3 (versionCode 14)** — [`dashboard.apk`](dashboard.apk)
-- APK SHA-256: `303048E8ABE10F9F6B0FE0AB75B7667F1072B6F2A03AF63B37EFA119B9DE1D8A`
-- CoreTest: **589 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기(Sniffer)·ATMA 실행부·UI 강화 효과(UiFx) 시험 포함
+- 현재 릴리스: **v2.4 (versionCode 15)** — [`dashboard.apk`](dashboard.apk)
+- APK SHA-256: `67DCAD1788B1509D247232B3A5EE0041D232E1848B3AC3440345626F70D14E58`
+- CoreTest: **659 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기(Sniffer)·ATMA 실행부·UI 강화(UiFx)·자동 화면(AutoShow) 시험 포함
 - 로그 재생 시험: 실제 `sig_*.csv` 17개 **103 checks, 0 failed** (`app/replay.ps1`)
 
 ## 구성
@@ -15,7 +15,7 @@
 ```
 apps/
 ├─ README.md                  이 문서
-├─ dashboard.apk              빌드된 릴리스 APK (v2.3, versionCode 14)
+├─ dashboard.apk              빌드된 릴리스 APK (v2.4, versionCode 15)
 ├─ app/                       Android 앱 소스 (Android SDK 프로젝트)
 │  ├─ AndroidManifest.xml
 │  ├─ build.ps1               CoreTest + APK 빌드/서명 (Windows PowerShell)
@@ -23,9 +23,9 @@ apps/
 │  ├─ replay.ps1              실제 차량 로그(sig_*.csv) 재생 시험 (PC)
 │  ├─ src/                    앱 소스 (Java)
 │  │  └─ com/stinger/dashboard/
-│  │     ├─ core/             Android 비의존 계산 로직 (Items, Model, Obd, Poll, Elm, Sniffer, SniffGate, UiFx 등)
+│  │     ├─ core/             Android 비의존 계산 로직 (Items, Model, Obd, Poll, Elm, Sniffer, SniffGate, UiFx, AutoShow 등)
 │  │     └─ *.java            화면·서비스·OBD/USB 연결·기록
-│  ├─ test/CoreTest.java      PC 계산 시험 (589 checks)
+│  ├─ test/CoreTest.java      PC 계산 시험 (659 checks)
 │  ├─ test/LogReplay.java     sig_*.csv OBD 원문 재생 시험
 │  ├─ res/ assets/            리소스, 스팅어 엠블럼, MIT 고지
 │  ├─ pc/ fake/               pctest용 Android 스텁과 가짜 Micom
@@ -59,8 +59,11 @@ SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2
   받을 수 있고, 엔진 CAN(`0x88xx`)은 오지 않습니다. 그래서 RPM·냉각수·부스트·DPF·TPMS 등은 OBD 어댑터가 필요합니다.
 - 다른 OBD 진단기 공존(v2.2): 응답에 남의 프레임이 섞이면 즉시 능동 요청을 멈추고 ELM327 `ATMA`로 엿들어(Bluetooth 대역폭을 위해 `ATCRA7EX` 필터) 같은 항목 값을 갱신합니다.
   다른 OBD 통신이 10초 끊기면 능동 요청 1회 재시도(연속 충돌 시 20→40→60초). 상세·실차 확인 항목은 [`docs/DOUBLE_OBD.md`](docs/DOUBLE_OBD.md)
-- UI 강화(v2.3): `신호 확인 → 연결`에서 `UI 강화`를 켜면 수치에 따라 바와 숫자가 강조됩니다(기본 꺼짐, 설정 저장).
-  RPM 오름(주황)/내림(파랑)/고회전(빨강) 막대와 잔상, 부스트·DPF 잔량 바의 구간 색과 숨쉬는 끝 띠, RPM·부스트 숫자 색이 함께 바뀝니다.
+- UI 강화(v2.3/v2.4): `신호 확인 → 연결`에서 `UI 강화`를 켜면 수치에 따라 바와 숫자가 강조됩니다(기본 꺼짐, 설정 저장).
+  RPM 오름(주황)/내림(파랑)/고회전(빨강), 부스트·DPF 잔량 바 구간 색과 끝 띠·잔상(둘 다 막대 색을 따라감), 냉각수 정상 85~95°C 밖 강조, 에코 화면 등급 색·막대 강조.
+  디젤 기준: RPM 2500~4000(빨강 약 3500부터), DPF 잔량 12~18 g(16 g 재생 시도선), 냉각수 85~95°C 정상.
+- 자동 화면(v2.4): `신호 확인 → 연결`에서 켜면 설정을 나가거나 10초 조용한 뒤 **주행 → DPF → 에코 → 타이어**를 5초마다 순환합니다.
+  순환 중 사용자가 페이지를 고르면 즉시 그 페이지로 가고 자동 화면이 꺼집니다. 화면 갱신은 4fps(0.25초)이며 막대는 실제 경과 시간으로 부드럽게 움직입니다.
 - 주행 기록 CSV(2초마다, 시동 끄면 저장), 신호 원본 로그, SD카드 자동 로그 복사(`sd-card/`)
 - 2단계 플로팅 진입점: 대시보드가 앞에 없을 때 DPF 값이 없으면 스팅어 엠블럼 아이콘, 값이 들어오면 DPF 미니 창
 - USB 권한 도우미 `UsbGrant`(루트 부팅 훅이 실행) — 이 내비에 USB 권한 창이 없어 LGE `IUsbManager.getDeviceList(Bundle)`로
@@ -140,7 +143,19 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 - Stinger 2.2 디젤 UDS/DID 정의 일부는 **OBDb/Kia-Stinger** (CC BY-SA 4.0, https://github.com/OBDb/Kia-Stinger)를 참고했습니다.
 
 
-## v2.3 변경 요약
+## v2.4 변경 요약
+
+- **화면 갱신 4fps**: `DashView.FRAME_MS` 250ms(10fps → 4fps). 막대 부드러움은 실제 경과 시간(dt) 기반 지수 감쇠로 유지(0.1초에 .5/.12이던 속도를 시정수 144ms/786ms로), 오름/내림 판정은 0.1초 기준 환산
+- **디젤 기준**: RPM 강조 2500~4000 rpm(빨강 약 3500부터), DPF 잔량 12~18 g(12 g 주황·16 g 빨강·`재생 시도 16g` 기준선·18 g 최대), 냉각수 정상 85~95°C(미만 파랑, 96~104 주황, 105 이상 빨강+테두리)
+- **끝 띠·잔상 색**: 고정색이 아니라 막대 색을 따라감 — 끝 띠 = 막대 색을 흰색 쪽 45%, 잔상 = 배경 쪽 55% (`UiFx.mix`)
+- **에코 화면(UI 강화)**: 현재 연비 값·테두리 등급 색(1.15배↑ 밝은 초록 / 1배↑ 초록 / 0.5배↑ 주황 / 그 아래 빨강), 최근 2분 막대 4등급 색 + 밝은 위 끝 + 마지막 막대 숨쉬기, 범례 4등급
+- **자동 화면**: 설정(`신호 확인 → 연결`)에 `자동 화면 켜기/끄기` 추가(`State.autoShow`). 설정 페이지를 벗어나거나 10초 조작이 없으면 주행→DPF→에코→타이어를 5초마다 순환. 순환 중 페이지를 고르면 그 페이지로 가고 자동 꺼짐. 규칙은 `core/AutoShow`
+- PC 시험: CoreTest **659 checks, 0 failed**, `replay.ps1` 103 checks. 실행 화면은 800×425 PC 렌더로 확인(꺼짐 화면은 이전과 같은 색·배치, 4fps의 보간만 시간 기반)
+- 버전: versionCode 15 / versionName 2.4, `Ui.VERSION = "2.4"`
+
+### v2.3 (이전)
+
+
 
 - 설정(`신호 확인 → 연결`)에 **UI 강화 켜기/끄기** 추가 — 기본 꺼짐(가벼운 화면), `State.uiFx`로 저장, 정차 중에만 누름
 - **RPM 오름/내림**: 주행 화면 위 막대가 오르면 주황, 내리면 파랑, 3500 rpm부터 주황·4500 rpm부터 빨강으로 바뀌고 밝은 끝 띠가 움직임·고회전에 따라 굵어지며 숨쉬듯 오르내림. 내려갈 때 옅은 파랑 잔상, RPM 숫자도 같은 색
