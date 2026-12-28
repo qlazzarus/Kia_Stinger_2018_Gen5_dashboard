@@ -5,9 +5,9 @@
 
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
-- 현재 릴리스: **v2.5 (versionCode 16)** — [`dashboard.apk`](dashboard.apk)
-- APK SHA-256: `869C2F3471E512E83BDFEDF3F8FFFF4F6F76D7045D9D6839B5443E9D5BDC6855`
-- CoreTest: **656 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기(Sniffer)·ATMA 실행부·UI 강화(UiFx)·자동 화면(AutoShow) 시험 포함
+- 현재 릴리스: **v2.6 (versionCode 17)** — [`dashboard.apk`](dashboard.apk)
+- APK SHA-256: `1E40FAA6862E199DD1579A1A0B7988F14E01F04376F063D0C6A7C772AEC40124`
+- CoreTest: **696 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기(Sniffer)·ATMA 실행부·UI 강화(UiFx)·자동 화면(AutoShow) 시험 포함
 - 로그 재생 시험: 실제 `sig_*.csv` 17개 **103 checks, 0 failed** (`app/replay.ps1`)
 
 ## 구성
@@ -15,7 +15,7 @@
 ```
 apps/
 ├─ README.md                  이 문서
-├─ dashboard.apk              빌드된 릴리스 APK (v2.5, versionCode 16)
+├─ dashboard.apk              빌드된 릴리스 APK
 ├─ app/                       Android 앱 소스 (Android SDK 프로젝트)
 │  ├─ AndroidManifest.xml
 │  ├─ build.ps1               CoreTest + APK 빌드/서명 (Windows PowerShell)
@@ -23,9 +23,9 @@ apps/
 │  ├─ replay.ps1              실제 차량 로그(sig_*.csv) 재생 시험 (PC)
 │  ├─ src/                    앱 소스 (Java)
 │  │  └─ com/stinger/dashboard/
-│  │     ├─ core/             Android 비의존 계산 로직 (Items, Model, Obd, Poll, Elm, Sniffer, SniffGate, UiFx, AutoShow 등)
+│  │     ├─ core/             Android 비의존 계산 로직 (Items, Model, Obd, Poll, Elm, Sniffer, SniffGate, UiFx, RpmTone, AutoShow, IgnWatch 등)
 │  │     └─ *.java            화면·서비스·OBD/USB 연결·기록
-│  ├─ test/CoreTest.java      PC 계산 시험 (656 checks)
+│  ├─ test/CoreTest.java      PC 계산 시험
 │  ├─ test/LogReplay.java     sig_*.csv OBD 원문 재생 시험
 │  ├─ res/ assets/            리소스, 스팅어 엠블럼, MIT 고지
 │  ├─ pc/ fake/               pctest용 Android 스텁과 가짜 Micom
@@ -59,11 +59,11 @@ SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2
   받을 수 있고, 엔진 CAN(`0x88xx`)은 오지 않습니다. 그래서 RPM·냉각수·부스트·DPF·TPMS 등은 OBD 어댑터가 필요합니다.
 - 다른 OBD 진단기 공존(v2.2): 응답에 남의 프레임이 섞이면 즉시 능동 요청을 멈추고 ELM327 `ATMA`로 엿들어(Bluetooth 대역폭을 위해 `ATCRA7EX` 필터) 같은 항목 값을 갱신합니다.
   다른 OBD 통신이 10초 끊기면 능동 요청 1회 재시도(연속 충돌 시 20→40→60초). 상세·실차 확인 항목은 [`docs/DOUBLE_OBD.md`](docs/DOUBLE_OBD.md)
-- UI 강화(v2.3~v2.5): `신호 확인 → 연결`에서 `UI 강화`를 켜면 수치에 따라 바와 숫자가 강조됩니다(기본 꺼짐, 설정 저장).
+- UI 강화(v2.3~v2.6): `신호 확인 → 연결`에서 `UI 강화`를 켜면 수치에 따라 바와 숫자가 강조됩니다(기본 꺼짐, 설정 저장).
   RPM 오름(주황)/내림(파랑)/고회전(빨강), 부스트·DPF 잔량 바 구간 색과 끝 띠·잔상(둘 다 막대 색을 따라감), 냉각수 정상 85~95°C 밖 강조, 에코 화면 등급 색·막대 강조.
-  디젤 기준: RPM 2200~3500(2200부터 주황, 약 3000부터 빨강), DPF 잔량 12~18 g(16 g 재생 시도선), 냉각수 85~95°C 정상.
-- 자동 화면(v2.4/v2.5): `신호 확인 → 연결`에서 켜고 **10초 안에 다른 페이지로 이동하거나 10초가 지나면** **주행 → DPF → 에코 → 타이어**를 5초마다 순환합니다.
-  순환 중 사용자가 페이지를 고르면 즉시 그 페이지로 가고 자동 화면이 꺼집니다. 다른 페이지에서의 10초 유휴 시작은 없습니다(v2.5). 화면 갱신은 4fps(0.25초)이며 막대는 실제 경과 시간으로 부드럽게 움직입니다.
+  디젤 기준: RPM 2200부터 주황·3000부터 빨강(색은 1초 유지), DPF 잔량 12 g 초과 주황·16 g(재생 시도선)부터 빨강, 냉각수 85~95°C 정상.
+- 자동 화면(v2.4~v2.6): `신호 확인 → 연결`에서 켜고 **10초 안에 다른 페이지로 이동하거나 10초가 지나면** **주행 → DPF → 에코 → 타이어**를 5초마다 순환합니다.
+  순환 중 사용자가 페이지를 고르면 즉시 그 페이지로 가고 자동 화면이 꺼집니다. 다른 페이지에서의 10초 유휴 시작은 없고, 시동을 켤 때마다 꺼진 상태로 시작합니다(v2.6). 화면 갱신은 4fps(0.25초)이며 막대는 실제 경과 시간으로 부드럽게 움직입니다.
 - 주행 기록 CSV(2초마다, 시동 끄면 저장), 신호 원본 로그, SD카드 자동 로그 복사(`sd-card/`)
 - 2단계 플로팅 진입점: 대시보드가 앞에 없을 때 DPF 값이 없으면 스팅어 엠블럼 아이콘, 값이 들어오면 DPF 미니 창
 - USB 권한 도우미 `UsbGrant`(루트 부팅 훅이 실행) — 이 내비에 USB 권한 창이 없어 LGE `IUsbManager.getDeviceList(Bundle)`로
@@ -143,7 +143,15 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 - Stinger 2.2 디젤 UDS/DID 정의 일부는 **OBDb/Kia-Stinger** (CC BY-SA 4.0, https://github.com/OBDb/Kia-Stinger)를 참고했습니다.
 
 
-## v2.5 변경 요약
+## v2.6 변경 요약
+
+- **RPM 색**: 오르내림과 상관없이 2200부터 주황, 3000부터 빨강. 오름/내림 색은 1초 유지하고 정속 흔들림에는 켜지지 않음 (`core/RpmTone`)
+- **자동 화면**: 켜짐 상태를 저장하지 않고 시동을 켤 때마다 꺼진 상태로 시작 (`core/IgnWatch`)
+- **DPF 잔량 빨강**: 15.6 g → 16 g. **부스트**: `010B` 상한 255 kPa도 값으로 표시
+- **OBD 연결**: 어댑터가 ATMA를 스스로 끝내면 다시 엿듣기 시작, USB가 빠졌을 때 재확인 간격 1초
+- 검증: CoreTest **696 checks, 0 failed**, 로그 재생 103 checks, PC 렌더. **엿듣기 재시작·USB 재확인·시동 감지는 실차 확인 필요**
+
+### v2.5 (이전)
 
 - **자동 화면 시작 조건**: 10초 대기는 설정 페이지에서 자동 화면을 켠 뒤에만. 10초 안에 다른 페이지로 이동하면 그 페이지부터, 10초가 지나면 주행부터 5초 순환. 다른 페이지에서의 전역 10초 유휴 시작은 없음(설정 밖에서 켜져 있으면 바로 순환). 순환 중 페이지 선택 시 즉시 그 페이지로 가고 자동 꺼짐
 - **RPM 기준**: 2200 rpm부터 주황, 약 3000 rpm(2980)부터 빨강, 강조 구간 2200~3500 (`UiFx.HOT_AT=.6`)

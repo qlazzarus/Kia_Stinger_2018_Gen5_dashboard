@@ -70,6 +70,8 @@ if [ -f $SD/stinger_log.sh ]; then /system/bin/sh $SD/stinger_log.sh & fi
   설정(`신호 확인 → 연결`)에 자동 화면 추가(설정을 나가거나 10초 뒤 주행→DPF→에코→타이어 5초 순환, 페이지 선택 시 즉시 꺼짐). 자세한 내용은 [`../README.md`](../README.md) 0i절.
 - 2026-12-28 v2.5 (versionCode 16): 자동 화면 10초 대기는 설정 페이지에서 켠 뒤에만(10초 안에 다른 페이지로 이동하거나 10초가 지나면 시작, 전역 유휴 시작 제거).
   RPM 강조 2200~3500(주황 2200부터·빨강 약 3000부터). 정비 페이지 삭제(하단 탭 5개). 자세한 내용은 [`../README.md`](../README.md) 0j절.
+- 2026-12-28 v2.6 (versionCode 17): 문서 기준 재점검. RPM 2200부터 항상 주황·3000부터 빨강, RPM 색 1초 유지, 자동 화면은 시동을 켤 때마다 꺼진 상태로 시작, DPF 잔량 16 g부터 빨강, 부스트 상한값 표시, 엿듣기(ATMA)가 스스로 멈추면 다시 시작,
+  USB가 빠졌을 때 재확인 간격 1초. 자세한 내용은 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md) 0k절.
 - 자세한 파일별 변경과 OBD 요청표는 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md)에 전부 적었습니다.
 - `LOG_COPY`는 그대로입니다. `stinger_hook.sh`, `stinger_log.sh`는 v1.5에서 바뀌었습니다(최신 파일로 교체 필요).
 

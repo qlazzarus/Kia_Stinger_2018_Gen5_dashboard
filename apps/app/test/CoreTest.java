@@ -762,6 +762,20 @@ public class CoreTest {
         is("monitor restore atsh", true, fp.log.indexOf("ATSH7E0\r") >= 0);
         is("monitor restore ask state", Elm.OK, r.state);
         is("monitor restore ask bytes", "0C 5E", hex(r.d));
+
+        // 버퍼가 넘쳐 ATMA가 스스로 끝나면 monitoring()이 false가 되고, 다시 시작하면 이어서 듣는다
+        FakeElm ff = new FakeElm("7E804410C0C5E", "BUFFER FULL", ">");
+        em = new Elm(ff, new Elm.Log() {
+            @Override public void line(String s) {}
+        });
+        em.monitorStart();
+        is("monitor full line", "7E804410C0C5E", em.monitorLine(0));
+        is("monitor full text", "BUFFER FULL", em.monitorLine(0));
+        is("monitor full ends", null, em.monitorLine(0));
+        is("monitor full inactive", false, em.monitoring());
+        em.monitorStart();
+        is("monitor restarted", true, em.monitoring());
+        is("monitor restarted line", "7E804410C0C5E", em.monitorLine(0));
     }
 
     /** ELM327 흉내: AT 명령에는 OK를, ATMA에는 미리 넣은 줄을, 멈춤 '\r'에는 '>'를 돌려준다. */
@@ -1102,6 +1116,15 @@ public class CoreTest {
         eq("fx rpm heat top", 1, UiFx.rpmHeat(3600));
         eq("fx hot at", .6, UiFx.HOT_AT);
         eq("fx rpm heat nan", 0, UiFx.rpmHeat(Double.NaN));
+        eq("fx rpm level 2199", UiFx.CALM, UiFx.rpmLevel(2199));
+        eq("fx rpm level 2200", UiFx.WARM, UiFx.rpmLevel(2200));
+        eq("fx rpm level 2999", UiFx.WARM, UiFx.rpmLevel(2999));
+        eq("fx rpm level 3000", UiFx.HOT, UiFx.rpmLevel(3000));
+        eq("fx rpm level nan", UiFx.CALM, UiFx.rpmLevel(Double.NaN));
+        eq("fx soot level 12", UiFx.CALM, UiFx.sootLevel(12));
+        eq("fx soot level 15.9", UiFx.WARM, UiFx.sootLevel(15.9));
+        eq("fx soot level 16", UiFx.HOT, UiFx.sootLevel(16));
+        eq("fx soot level nan", UiFx.CALM, UiFx.sootLevel(Double.NaN));
         eq("fx boost heat vacuum", 0, UiFx.boostHeat(-.4));
         near("fx boost heat mid", .5, UiFx.boostHeat(1.15), 1e-9);
         eq("fx boost heat top", 1, UiFx.boostHeat(1.6));
@@ -1135,10 +1158,62 @@ public class CoreTest {
         is("auto default off", false, State.load(new Properties()).autoShow);
         s.autoShow = true;
         s.save(p);
-        is("auto saved on", true, State.load(p).autoShow);
+        is("auto not restored", false, State.load(p).autoShow);
+        p.setProperty("autoshow", "true");
+        is("auto old file ignored", false, State.load(p).autoShow);
         s.autoShow = false;
         s.save(p);
         is("auto saved off", false, State.load(p).autoShow);
+    }
+
+    interface Rpm { double at(double sec); }
+
+    /** 4fps로 그리고 0.7초마다 새 회전수가 올 때의 색을 글자로 돌려준다. '.' 평소, U 오름, D 내림, W 주황, H 빨강. */
+    static String tones(Rpm f, double from, double to) {
+        RpmTone r = new RpmTone();
+        StringBuilder b = new StringBuilder();
+        double cur = f.at(0), next = 0;
+        for (int k = 0; k * .25 < to; k++) {
+            double s = k * .25;
+            if (s >= next) {
+                cur = f.at(s);
+                next += .7;
+            }
+            char c = ".UDWH".charAt(r.update(cur, 1000 + k * 250));
+            if (s >= from) b.append(c);
+        }
+        return b.toString();
+    }
+
+    /** 회전수 색이 깜빡이지 않는지, 시동 켜짐을 바르게 찾는지. */
+    static void tone() {
+        is("tone accel 200 solid", "", tones(new Rpm() { public double at(double s) { return 800 + 200 * s; } }, 1, 6.5).replace("U", ""));
+        is("tone accel 80 solid", "", tones(new Rpm() { public double at(double s) { return 1000 + 80 * s; } }, 2, 14).replace("U", ""));
+        is("tone decel 200 solid", "", tones(new Rpm() { public double at(double s) { return 2050 - 200 * s; } }, 1, 6).replace("D", ""));
+        is("tone jitter calm", "", tones(new Rpm() { public double at(double s) { return 1800 + 25 * Math.sin(s * 3.1); } }, 0, 60).replace(".", ""));
+        is("tone square jitter calm", "", tones(new Rpm() { public double at(double s) { return 1800 + ((int) (s / .7 + .01) % 2 == 0 ? 25 : -25); } }, 0, 60).replace(".", ""));
+        // 경계에서 오르내려도 어떤 색이든 1초(4장)보다 짧게 비치지 않는다
+        String e = tones(new Rpm() { public double at(double s) { return 2200 + 20 * Math.sin(s * 3.1); } }, 0, 60);
+        is("tone 2200 edge has orange", true, e.indexOf('W') >= 0);
+        is("tone 2200 orange never short", false, java.util.regex.Pattern.compile("\\.W{1,3}\\.").matcher(e).find());
+        is("tone accel ends", ".", tones(new Rpm() { public double at(double s) { return 1000 + 200 * Math.min(s, 3); } }, 5.75, 6));
+        RpmTone r = new RpmTone();
+        eq("tone hot now", RpmTone.HOT, r.update(3000, 1000));
+        eq("tone hot held", RpmTone.HOT, r.update(2950, 1250));
+        eq("tone hot hold", RpmTone.HOT, r.update(2950, 1750));
+        eq("tone hot released", RpmTone.WARM, r.update(2950, 2000));
+        eq("tone big drop at once", RpmTone.DOWN, r.update(1500, 2250));
+        eq("tone nan", RpmTone.NONE, r.update(Double.NaN, 2500));
+
+        IgnWatch g = new IgnWatch();
+        is("ign unknown", false, g.started(IgnWatch.UNKNOWN, 0));
+        is("ign first on", true, g.started(IgnWatch.ON, 1000));
+        is("ign stays", false, g.started(IgnWatch.ON, 1250));
+        is("ign short hole", false, g.started(IgnWatch.UNKNOWN, 5000));
+        is("ign after short hole", false, g.started(IgnWatch.ON, 11250));
+        is("ign off", false, g.started(IgnWatch.OFF, 11500));
+        is("ign on again", true, g.started(IgnWatch.ON, 11750));
+        is("ign long hole", true, g.started(IgnWatch.ON, 71750));
     }
 
     /** 자동 화면: 설정에서 켜면 10초 안에 설정을 나가거나 10초가 지나면 주행→DPF→에코→타이어 5초 순환, 페이지 선택 시 꺼짐. */
@@ -1274,6 +1349,11 @@ public class CoreTest {
         eq("baro 0133", 1000, m.shown("baro"));
         m.frame(Obd.MAP, b("65"), t);      // 101 kPa = 1010 hPa
         near("boost 010B - 0133", .01, m.shown("boost"), 1e-9);
+        m.frame(Obd.MAP, b("FF"), t);      // 255 kPa: 1바이트 상한도 진짜 값
+        near("boost 010B max", 1.55, m.shown("boost"), 1e-9);
+        m.frame(Obd.MAP, b("00"), t);
+        eq("boost 010B zero none", Double.NaN, m.shown("boost"));
+        m.frame(Obd.MAP, b("65"), t);
         m.frame(Obd.MAF, b("01 2C"), t);   // 300 × 0.01 = 3.0 g/s
         near("maf 0110", 3.0, m.shown("maf"), 1e-9);
 
@@ -1351,6 +1431,7 @@ public class CoreTest {
         stage1();
         sniff();
         auto();
+        tone();
         System.out.println(n + " checks, " + bad + " failed");
         if (bad > 0) System.exit(1);
     }

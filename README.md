@@ -19,37 +19,32 @@
 
 ## 저장소 구성
 
+크게 세 폴더입니다. **`apps/`는 앱, `rom/`은 ROM과 부팅 훅, `docs/`는 ROM·ADB 문서**입니다.
+
 ```
 .
-├─ README.md / README_en.md
-├─ INSTALL.md                설치 · SD 카드 · 업데이트 · 복구
-├─ LICENSE                   MIT (개인 작성 코드/문서)
-├─ NOTICE.md                 참고 프로젝트 및 고지
-├─ SHA256SUMS / VALIDATION.json
-├─ apps/                     대시보드 앱 소스 · 릴리스 APK · 앱 문서
-│  ├─ README.md              앱 개요 · 기능 · 폴링 타임테이블 · 빌드/설치
-│  ├─ dashboard.apk          릴리스 APK (v2.5, versionCode 16)
-│  ├─ app/                   Android 앱 소스 (src, test, res, assets, pc/fake, build.ps1)
-│  ├─ docs/                  CHANGELOG.md (변경 기록·OBD 요청표), VEHICLE_TEST.md (실차 로그 검증), DOUBLE_OBD.md (다른 OBD 진단기 공존)
-│  └─ sd-card/               앱 로그 SD 복사용 stinger_log.sh, LOG_COPY
-├─ rom/                      ROM 빌드 · SD 부팅 훅 · 검증 도구
-│  ├─ README.md
-│  └─ build/
-│     ├─ build_rom_v1.py     개조 ROM V1 빌드 스크립트
-│     ├─ changebootpart.sh   수정된 SYST 부팅 스크립트 (1412 B, 순정과 동일 크기)
-│     ├─ stinger_hook.sh     SD 훅 v1 (ADB 스위치)
-│     ├─ stinger_hook_v2.sh  SD 훅 v2 (ADB 스위치 + APK 자동 설치/실행)
-│     ├─ FnvTool.java        FNV-1a 32bit 검증 도구
-│     └─ MANIFEST_V1.json    V1 ROM 검증 값 (바이너리 미포함)
-└─ docs/
-   ├─ BUILD.md               ROM 구조 · 빌드 · 검증 절차
-   ├─ ADB.md                 ADB 활성화/비활성화 · USB 모드 · 드라이버
-   ├─ LIMITATIONS.md         제약 · 주의사항 · 면책
-   ├─ RESEARCH.md            LGK 무결성/서명 검증 파이프라인 정적 분석 보고서
-   ├─ BUILD_PLAN.md          빌드/검증 계획
-   ├─ STATUS.md              진행 상태 기록
-   └─ images/                실차 스크린샷
+├─ apps/                  대시보드 앱
+│  ├─ dashboard.apk       SD카드에 넣는 설치 파일
+│  ├─ app/                앱 소스 · 빌드(build.ps1) · 시험(test/, replay.ps1)
+│  ├─ sd-card/            주행 기록을 SD카드로 복사하는 스크립트
+│  └─ docs/               변경 기록 · 실차 검증 · 다른 OBD 진단기 공존
+├─ rom/
+│  └─ build/              ROM 빌더(Build-Rom.ps1) · 부팅 스크립트 · SD 부팅 훅
+├─ docs/                  ROM 빌드 · ADB · 제약 · 펌웨어 분석 · 스크린샷
+├─ INSTALL.md             설치 · 업데이트 · 복구
+└─ NOTICE.md · LICENSE · SHA256SUMS · VALIDATION.json
 ```
+
+| 하려는 일 | 볼 곳 |
+|---|---|
+| 차에 설치하기 | [`INSTALL.md`](INSTALL.md) |
+| 앱 기능 보기, 직접 빌드하기 | [`apps/README.md`](apps/README.md) |
+| 앱 변경 기록, OBD 요청표 | [`apps/docs/CHANGELOG.md`](apps/docs/CHANGELOG.md) |
+| 실차에서 확인된 것과 남은 것 | [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md) |
+| 주행 기록을 SD카드로 받기 | [`apps/sd-card/README.md`](apps/sd-card/README.md) |
+| ROM 만들기 | [`rom/README.md`](rom/README.md), [`docs/BUILD.md`](docs/BUILD.md) |
+| ADB 켜고 끄기 | [`docs/ADB.md`](docs/ADB.md) |
+| 나머지 문서 목록 | [`docs/README.md`](docs/README.md) |
 
 ## 핵심 요약
 
@@ -69,14 +64,14 @@
 - 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/ADB.md`](docs/ADB.md).
 
 ### 3. 대시보드 앱 (apps/)
-- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v2.5(versionCode 16) 릴리스 APK 포함.
+- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v2.6(versionCode 17) 릴리스 APK 포함.
 - 블루투스 ELM327(classic SPP)과 USB OBDLink EX(FTDI, Android 4.2.2 사용자 공간 USB-시리얼 드라이버)를 직접 읽습니다.
   - USB 권한 창이 없는 이 내비에서 루트 부팅 훅의 `UsbGrant`가 LGE `IUsbManager.getDeviceList(Bundle)`로 권한을 부여합니다.
 - 표시 값 39개: RPM·속도·기어/락업·부스트(`010B` MAP − `0133` 대기압)·MAF(`0110`)·냉각수·미션오일·소모량/연비·DPF 잔량/온도/차압/재생 추정·TPMS 4바퀴·배터리·외기온 등.
 - 주행/신호 로그 기록과 SD 자동 복사, 스팅어 엠블럼 플로팅 진입점 포함.
 - 다른 OBD 진단기 공존(v2.2): 응답에 남의 프레임이 섞이면 능동 요청을 멈추고 ATMA로 엿들어(`ATCRA7EX` 필터, 10초 조용하면 능동 재시도) 같은 항목 값을 갱신합니다. 상세·실차 확인 항목은 [`apps/docs/DOUBLE_OBD.md`](apps/docs/DOUBLE_OBD.md).
-- UI 강화(v2.3~v2.5): `신호 확인 → 연결`에서 켜면 RPM 오름/내림·고회전과 부스트·DPF 잔량 바·숫자, 에코 화면이 수치에 따라 색·끝 띠·잔상으로 강조됩니다(기본 꺼짐, 설정 저장). 디젤 기준(RPM 2200~3500·빨강 약 3000부터, DPF 12~18 g·재생 시도 16 g 선, 냉각수 85~95°C 정상).
-- 자동 화면(v2.4/v2.5): 설정에서 켜고 10초 안에 다른 페이지로 이동하거나 10초가 지나면 주행→DPF→에코→타이어를 5초마다 순환합니다. 순환 중 페이지를 고르면 그 페이지로 가고 자동 화면이 꺼집니다. 화면 갱신은 4fps, 하단 탭은 5개(정비 페이지 삭제).
+- UI 강화(v2.3~v2.6): `신호 확인 → 연결`에서 켜면 RPM 오름/내림·고회전과 부스트·DPF 잔량 바·숫자, 에코 화면이 수치에 따라 색·끝 띠·잔상으로 강조됩니다(기본 꺼짐, 설정 저장). 디젤 기준(RPM 2200부터 주황·3000부터 빨강, DPF 잔량 16 g부터 빨강, 냉각수 85~95°C 정상).
+- 자동 화면(v2.4~v2.6): 설정에서 켜고 10초 안에 다른 페이지로 이동하거나 10초가 지나면 주행→DPF→에코→타이어를 5초마다 순환합니다. 순환 중 페이지를 고르면 그 페이지로 가고 자동 화면이 꺼집니다. 시동을 켤 때마다 꺼진 상태로 시작합니다. 화면 갱신은 4fps, 하단 탭은 5개(정비 페이지 삭제).
 - 자세한 기능·요청 타임테이블·빌드/설치·실차 검증은 [`apps/README.md`](apps/README.md), [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md).
 
 ### 4. 현재 검증 상태
@@ -88,7 +83,7 @@
 - 앱 v2.3: UI 강화 효과(설정에서 켜기/끄기, RPM·부스트·DPF 바와 숫자 강조) — CoreTest 589 checks, PC 렌더 확인, 실차 화면 확인 필요
 - 앱 v2.4: 4fps 갱신·디젤 기준 강조·에코 강조·자동 화면 — CoreTest 659 checks, PC 렌더 확인, 실차 확인 필요
 - 앱 v2.5: 자동 화면 시작 조건(설정 10초·이탈)·RPM 2200~3500 기준·정비 페이지 삭제 — CoreTest 656 checks, PC 렌더 확인, 실차 확인 필요
-- ROM과 앱의 경계: ROM은 `rom/`(SYST 부팅 스크립트·검증 도구), 앱은 `apps/`(APK 소스·릴리스·앱 문서)
+- 앱 v2.6: RPM 색 기준·1초 유지, 시동마다 자동 화면 꺼짐, 엿듣기 재시작 — CoreTest 696 checks, 로그 재생 103 checks, PC 렌더 확인, 실차 확인 필요
 - 상세 수치: [`VALIDATION.json`](VALIDATION.json), [`rom/build/MANIFEST_V1.json`](rom/build/MANIFEST_V1.json)
 
 ## 호환성
@@ -102,7 +97,7 @@
 [`INSTALL.md`](INSTALL.md)를 참고하세요.
 
 1. 순정 `upgrade.lgk` / `.ver` 백업
-2. `rom/build/build_rom_v1.py`로 개조 ROM 빌드 및 PC 검증
+2. `rom/build/Build-Rom.ps1`로 개조 ROM 빌드 및 PC 검증
 3. SD 카드(루트)에 빌드한 `upgrade.lgk`, `Stinger_Navigation.ver`, `stinger_hook.sh`, [`apps/dashboard.apk`](apps/dashboard.apk) 배치
 4. 차량 업데이트 메뉴에서 업데이트 실행 (동일 버전 경고 시 재설치 허용)
 5. 부팅 후 SD 훅이 앱 설치/실행 및 ADB 스위치 처리

@@ -233,7 +233,8 @@ public final class Model {
             // 배터리 DID 22ED27은 이 차에서 전압·전류·온도 자리에 0xFF를 준다. 255는 값이 없다는 표시다.
             if (i.id.equals("bv") || i.id.equals("ba") || i.id.equals("bs") || i.id.equals("bt")
                 || i.id.equals("bh") || i.id.equals("bc")) return raw == 255;
-            if (i.id.equals("boost")) return raw == 0 || raw == 255;
+            // 010B는 1바이트라 255 kPa가 상한이다. 최대 부스트에서 나오는 진짜 값이므로 버리지 않는다.
+            if (i.id.equals("boost")) return raw == 0;
             return false;
         }
         if (i.id.equals("cool") || i.id.equals("boost")) return raw == 0 || raw == 255;

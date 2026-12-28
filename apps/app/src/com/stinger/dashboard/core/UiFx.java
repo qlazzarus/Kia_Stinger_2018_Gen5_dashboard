@@ -11,9 +11,9 @@ public final class UiFx {
     public static final double RPM_STEP = 6, RPM_FULL = 120;
     public static final double BOOST_STEP = 0.02, BOOST_FULL = 0.25;
 
-    /** 높은 회전수 강조 구간(rpm, 디젤): 2200부터 시작해 3500에서 1. (빨강 강조는 HOT_AT인 약 3000부터) */
-    public static final double RPM_HOT = 2200, RPM_TOP = 3500;
-    /** 강조 정도가 이 값 이상이면 빨강(ACCENT)으로 그린다. RPM 2980(≈3000), 부스트 1.22 bar, DPF 15.6 g(≈16 g). */
+    /** 높은 회전수 강조 구간(rpm, 디젤): 2200부터 시작해 3500에서 1. 색은 rpmLevel이 정한다(2200부터 주황, 3000부터 빨강). */
+    public static final double RPM_HOT = 2200, RPM_RED = 3000, RPM_TOP = 3500;
+    /** 부스트 강조 정도가 이 값 이상이면 빨강(ACCENT)으로 그린다(1.22 bar). */
     public static final double HOT_AT = .6;
     /** 부스트 강조 구간(bar): 0.8부터 시작해 1.5(실차 상한 부근)에서 1. */
     public static final double BOOST_WARM = 0.8, BOOST_TOP = 1.5;
@@ -21,6 +21,8 @@ public final class UiFx {
     public static final double SOOT_WARM = 12, SOOT_TOP = 18;
     /** DPF 잔량 막대의 최대 눈금(g)과 재생 시도 기준(g). */
     public static final double SOOT_BAR = 30, SOOT_REGEN = 16;
+    /** 색 단계: 평소, 주황, 빨강. */
+    public static final int CALM = 0, WARM = 1, HOT = 2;
     /** 냉각수 정상 범위(°C): 85~95. 그 아래는 차가움(예열), 위는 더움, 105 이상은 과열. */
     public static final double COOL_LOW = 85, COOL_HIGH = 95, COOL_DANGER = 105;
     public static final int COOL_NORMAL = 0, COOL_COLD = 1, COOL_WARM = 2, COOL_HOT = 3;
@@ -49,7 +51,17 @@ public final class UiFx {
         return .5 - .5 * Math.cos(m * (2 * Math.PI / PULSE_MS));
     }
 
-    /** 회전수 강조 정도(0~1): 3500 rpm부터 5000 rpm까지. NaN이면 0. */
+    /** 회전수 색 단계: 2200부터 주황, 3000부터 빨강. 오르내림과 상관없이 회전수만 본다. */
+    public static int rpmLevel(double rpm) {
+        return rpm >= RPM_RED ? HOT : rpm >= RPM_HOT ? WARM : CALM;
+    }
+
+    /** DPF 잔량 색 단계: 12 g을 넘으면 주황, 재생을 시도하는 16 g부터 빨강. */
+    public static int sootLevel(double g) {
+        return g >= SOOT_REGEN ? HOT : g > SOOT_WARM ? WARM : CALM;
+    }
+
+    /** 회전수 강조 정도(0~1): 2200 rpm에서 3500 rpm까지. NaN이면 0. */
     public static double rpmHeat(double rpm) {
         return heat(rpm, RPM_HOT, RPM_TOP);
     }

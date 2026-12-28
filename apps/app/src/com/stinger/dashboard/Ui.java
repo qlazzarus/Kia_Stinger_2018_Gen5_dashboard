@@ -13,6 +13,7 @@ import com.stinger.dashboard.core.Item;
 import com.stinger.dashboard.core.Items;
 import com.stinger.dashboard.core.Model;
 import com.stinger.dashboard.core.Obd;
+import com.stinger.dashboard.core.RpmTone;
 import com.stinger.dashboard.core.Src;
 import com.stinger.dashboard.core.UiFx;
 
@@ -21,7 +22,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * 여섯 화면과 값 수정, 숫자판. 배치는 ui-mockup.html을 따른다(800×480에서 상태표시줄 55를 뺀 800×425).
+ * 다섯 화면과 값 수정, 숫자판. 배치는 ui-mockup.html을 따른다(800×480에서 상태표시줄 55를 뺀 800×425).
  * 그릴 때마다 누를 수 있는 자리를 새로 모으고, 누르면 그 자리의 이름으로 act()를 부른다.
  */
 final class Ui {
@@ -33,7 +34,7 @@ final class Ui {
     private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "2.5";
+    private static final String VERSION = "2.6";
 
     private final Core core;
     private final Model m;
@@ -50,6 +51,7 @@ final class Ui {
     /** 막대를 부드럽게 움직일 때 쓰는 지난 그리기 시각(ms). 4fps처럼 간격이 바뀌어도 같은 속도를 유지한다. */
     private long barAt;
     private final AutoShow auto = new AutoShow();
+    private final RpmTone tone = new RpmTone();
 
     private static final class Hit {
         final RectF r;
@@ -408,7 +410,7 @@ final class Ui {
         long now = SystemClock.elapsedRealtime();
         if (m.s.autoShow != auto.on()) auto.set(m.s.autoShow, now);
         guard();
-        // 자동 화면: 설정을 나갔거나 10초 조용하면 시작하고, 5초마다 주행→DPF→에코→타이어로 넘긴다
+        // 자동 화면: 설정에서 켠 뒤 설정을 나가거나 10초가 지나면 시작하고, 5초마다 주행→DPF→에코→타이어로 넘긴다
         int nt = auto.tick(now, tab, SIG, ed != null || pad != null || obdView);
         if (nt != tab) {
             tab = nt;
@@ -495,6 +497,10 @@ final class Ui {
 
     // ---- 주행
 
+    private static int toneColor(int t, int calm) {
+        return t == RpmTone.HOT ? Gx.ACCENT : t == RpmTone.WARM || t == RpmTone.UP ? Gx.WARN : t == RpmTone.DOWN ? Gx.VAC : calm;
+    }
+
     private void drive() {
         double rpm = m.shown("rpm");
         boolean fx = m.s.uiFx;
@@ -511,10 +517,12 @@ final class Ui {
         int rpmTrend = UiFx.trend(drpm, UiFx.RPM_STEP);
         double rpmRate = UiFx.rate(drpm, UiFx.RPM_FULL);
         double rpmHeat = fx ? UiFx.rpmHeat(rpm) : 0;
+        int rt = fx ? tone.update(rpm, now) : RpmTone.NONE;
         g.rect(16, 12, 768, 22, 4, Gx.TRACK);
         float bw = (float) Math.min(768, rpmBar / 5000 * 768);
         float gw = (float) Math.min(768, rpmGhost / 5000 * 768);
-        int col = !fx ? Gx.FILL : rpmHeat >= UiFx.HOT_AT ? Gx.ACCENT : rpmTrend == UiFx.UP ? Gx.WARN : rpmTrend == UiFx.DOWN ? Gx.VAC : Gx.FILL;
+        // 2200 rpm부터는 오르내림과 상관없이 주황·빨강, 그 아래에서만 오름/내림 색을 쓴다
+        int col = toneColor(rt, Gx.FILL);
         // UI 강화: 내려갈 때 막대 색을 따라가는 옅은 꼬리를 막대 뒤에 남긴다
         if (fx && gw >= 8 && gw > bw + 3) g.rect(16 + bw - 1, 12, gw - bw + 1, 22, 4, UiFx.mix(col, Gx.BG, .55));
         if (bw >= 8) {
@@ -538,12 +546,7 @@ final class Ui {
         g.val(m.text("spd"), null, 243, 193, 120, 0, Gx.INK, Gx.CENTER, 206);
         g.text("km/h", 243, 224, 20, Gx.DIM, false, Gx.CENTER, 99);
         lab("rpm", 468, 110, Gx.RIGHT);
-        int rpmInk = Gx.INK;
-        if (fx && !Double.isNaN(rpm)) {
-            if (rpmHeat >= UiFx.HOT_AT) rpmInk = Gx.ACCENT;
-            else if (rpmTrend == UiFx.UP) rpmInk = Gx.WARN;
-            else if (rpmTrend == UiFx.DOWN) rpmInk = Gx.VAC;
-        }
+        int rpmInk = toneColor(rt, Gx.INK);
         g.val(Double.isNaN(rpm) ? null : Fmt.comma(Math.round(rpm)), null, 468, 146, 34, 0, rpmInk, Gx.RIGHT, 116);
         lab("순간 소모량", 468, 190, Gx.RIGHT);
         g.val(m.text("flow"), "L/h", 468, 224, 34, 18, Gx.INK, Gx.RIGHT, 116);
@@ -611,7 +614,8 @@ final class Ui {
         float w = Double.isNaN(soot) ? 0 : (float) (Math.min(UiFx.SOOT_BAR, soot) / UiFx.SOOT_BAR * 386);
         if (w >= 8) {
             double sh = fx ? UiFx.sootHeat(soot) : 0;
-            int sootCol = !fx ? Gx.FILL : sh >= UiFx.HOT_AT ? Gx.ACCENT : sh > 0 ? Gx.WARN : Gx.FILL;
+            int sl = fx ? UiFx.sootLevel(soot) : UiFx.CALM;
+            int sootCol = sl == UiFx.HOT ? Gx.ACCENT : sl == UiFx.WARM ? Gx.WARN : Gx.FILL;
             g.rect(32, 152, w, 18, 4, sootCol);
             if (fx && sh > 0) {
                 float cap = 3 + (float) (UiFx.pulse(now) * 4 * sh);

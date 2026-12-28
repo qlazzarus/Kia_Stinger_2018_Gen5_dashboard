@@ -15,6 +15,7 @@ import android.util.SparseIntArray;
 
 import com.stinger.dashboard.core.Cfg;
 import com.stinger.dashboard.core.Elm;
+import com.stinger.dashboard.core.IgnWatch;
 import com.stinger.dashboard.core.Item;
 import com.stinger.dashboard.core.Items;
 import com.stinger.dashboard.core.Model;
@@ -43,6 +44,7 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
     private final SparseArray<long[]> seen = new SparseArray<long[]>();
     private long monthAt = -1, engineAt = -1;
     private boolean engineSignal;
+    private final IgnWatch ign = new IgnWatch();
 
     static Core get(Context c) {
         if (one == null) one = new Core(c.getApplicationContext());
@@ -99,6 +101,8 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
                 model.month = y < 2026 || y > 2050 ? 0 : y * 12 + c.get(Calendar.MONTH);
             }
             model.tick(now);
+            // 자동 화면은 시동을 켤 때마다 꺼진 상태로 시작한다
+            if (ign.started(ignState(), now)) model.s.autoShow = false;
             obd.sync(model.s.obdMac, model.s.obdUsb, ignition(), wantObd());
             if (model.engine() != 1) engineAt = -1;
             else if (engineAt < 0) engineAt = now;
@@ -116,6 +120,7 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
 
     void rebooted() {
         model.rebooted();
+        model.s.autoShow = false;
         drive.cut();
     }
 
@@ -175,8 +180,13 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
 
     /** 이번 시동에서 시동이 켜져 있는지. 0x8610 b2의 0x02 비트다. 상태 신호가 없으면 연결하지 않는다. */
     private boolean ignition() {
+        return ignState() == IgnWatch.ON;
+    }
+
+    private int ignState() {
         Model.Frame f = model.frame(Items.AVN);
-        return f != null && f.d.length > 2 && model.now - f.t <= Model.FAST_MS && (f.d[2] & 2) != 0;
+        if (f == null || f.d.length <= 2 || model.now - f.t > Model.FAST_MS) return IgnWatch.UNKNOWN;
+        return (f.d[2] & 2) != 0 ? IgnWatch.ON : IgnWatch.OFF;
     }
 
     /** 켜 둔 항목이 쓸 수 있는 OBD 요청 번호들. 고른 출처가 CAN이어도 OBD 대체 출처를 받아 둔다. */

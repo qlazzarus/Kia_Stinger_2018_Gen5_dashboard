@@ -23,11 +23,17 @@ Personal project for a 2018 Kia Stinger (CK) Standard 5th-generation head unit
 ## Repository layout
 
 ```
-README.md / README_en.md / INSTALL.md
-LICENSE / NOTICE.md / SHA256SUMS / VALIDATION.json
-apps/     dashboard app source, release APK, app docs (README, CHANGELOG, VEHICLE_TEST, sd-card)
-rom/      ROM build scripts, SD boot hooks, verification tools
-docs/     build, ADB, limitations, research, plan, status, images
+.
+├─ apps/                  dashboard app
+│  ├─ dashboard.apk       install file for the SD card
+│  ├─ app/                source, build (build.ps1), tests (test/, replay.ps1)
+│  ├─ sd-card/            script that copies drive logs to the SD card
+│  └─ docs/               changelog, vehicle tests, coexistence with other OBD testers
+├─ rom/
+│  └─ build/              ROM builder (Build-Rom.ps1), boot script, SD boot hooks
+├─ docs/                  ROM build, ADB, limitations, firmware research, screenshots
+├─ INSTALL.md             install, update, recovery
+└─ NOTICE.md · LICENSE · SHA256SUMS · VALIDATION.json
 ```
 
 ## Key points
@@ -43,7 +49,7 @@ docs/     build, ADB, limitations, research, plan, status, images
 - **SD hook**: `ADB_ON` present → USB device ADB (`usb_device`, `mtp,adb`);
   absent → stock host/CarPlay restore. Hook v2 also installs/updates `dashboard.apk`
   from SD only when missing/changed (MD5 check) and launches it each boot.
-- **Dashboard app (`apps/`)**: `com.stinger.dashboard` v2.5 (versionCode 16). Reads OBD-II via
+- **Dashboard app (`apps/`)**: `com.stinger.dashboard` v2.6 (versionCode 17). Reads OBD-II via
   Bluetooth ELM327 (classic SPP) or USB OBDLink EX (FTDI user-space USB serial on Android 4.2.2).
   RSS/temperature/turbo/DPF/TPMS/battery values, drive CSV + signal logs, SD log copy, floating
   Stinger emblem launcher, USB permission helper (`UsbGrant`). See [`apps/README.md`](apps/README.md).
@@ -56,8 +62,10 @@ docs/     build, ADB, limitations, research, plan, status, images
   v2.5 refines Auto Display (the 10 s wait applies only after enabling it on the settings page: leave within 10 s or wait 10 s,
   then cycle Drive-DPF-Eco-Tyre every 5 s; picking a page stops it), RPM thresholds 2200-3500 (red from ~3000), and removes the
   maintenance page (five bottom tabs remain).
+  v2.6 makes the RPM bar amber from 2200 and red from 3000 regardless of trend, holds trend colours for 1 s, starts with
+  Auto Display off at every ignition-on, and restarts ATMA listening if the adapter ends it by itself.
 - **Status**: ROM V1 verified on PC and booted on the test vehicle; SD hook v1/v2 and ADB
-  install verified; app v2.1 USB OBDLink EX verified in long drive logs; app v2.2 other-tester coexistence is PC-tested (CoreTest 568 checks, log replay 103 checks) and pending real-car ATMA validation; app v2.3-v2.5 UI emphasis, eco view, Auto Display and 5-tab layout are PC-rendered and CoreTest-verified (656 checks)
+  install verified; app v2.1 USB OBDLink EX verified in long drive logs; app v2.2 other-tester coexistence is PC-tested (CoreTest 568 checks, log replay 103 checks) and pending real-car ATMA validation; app v2.3-v2.6 UI emphasis, eco view, Auto Display and 5-tab layout are PC-rendered and CoreTest-verified (696 checks)
   (`apps/docs/VEHICLE_TEST.md`). See [`VALIDATION.json`](VALIDATION.json).
 
 ## Install / build

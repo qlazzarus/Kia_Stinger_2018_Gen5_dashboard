@@ -118,6 +118,8 @@ final class ObdLink implements Elm.Pipe {
     private final SniffGate gate = new SniffGate();
     private final Sniffer sniffer = new Sniffer();
     private boolean sniffStarted, sniffBroken;
+    /** 이번 엿듣기에서 어댑터가 ATMA를 스스로 끝낸 횟수(BUFFER FULL 등). */
+    private int sniffDrops;
     private final Set<Integer> sniffLogged = new HashSet<Integer>();
     private int sniffCount;
     /** 엿듣기를 빠져나올 때 되돌릴 연결 상태 문구. */
@@ -480,6 +482,8 @@ final class ObdLink implements Elm.Pipe {
                 poller = null;
             }
             setState(5, "▲ USB OBD 어댑터를 찾지 못했습니다");
+            // 빠진 동안 USB 목록을 1초에 100번씩 묻지 않게 한다. 다시 꽂으면 1초 안에 알아챈다
+            sleep(1000);
             return;
         }
         if (usbPort == null) {
@@ -497,6 +501,7 @@ final class ObdLink implements Elm.Pipe {
                     }
                 }
                 setState(4, "USB 권한을 허용해 주세요");
+                sleep(1000);
                 return;
             }
             if (now - lastTry < 1500) return;
@@ -861,6 +866,7 @@ final class ObdLink implements Elm.Pipe {
                 // 남의 응답이 섞였다: 우리 요청을 멈추고 ATMA로 엿듣기로 들어간다
                 p.resetMiss();
                 sniffCount = 0;
+                sniffDrops = 0;
                 sniffLogged.clear();
                 sniffStarted = false;
                 gate.foreign(t);
@@ -953,11 +959,16 @@ final class ObdLink implements Elm.Pipe {
                 // 다른 OBD 통신이 조용해졌으니 ATMA를 멈추고 다음 바퀴에 능동 요청을 한 번 보낸다
                 e.monitorStop();
                 long done = SystemClock.elapsedRealtime();
-                notifyLine("obd 엿듣기 끝(" + sniffCount + "개 응답) → 능동 재시도");
+                notifyLine("obd 엿듣기 끝(" + sniffCount + "개 응답" + (sniffDrops > 0 ? ", ATMA 멈춤 " + sniffDrops + "번" : "") + ") → 능동 재시도");
                 gate.resume(done);
                 sniffStarted = false;
                 poller.resetMiss();
                 if (connLabel.length() > 0) setState(3, connLabel);
+            } else if (!e.monitoring()) {
+                // 버퍼가 넘치는 등으로 어댑터가 ATMA를 끝냈다. 그대로 두면 아무것도 못 듣고 조용한 것으로 잘못 안다
+                if (sniffDrops++ == 0) notifyLine("obd ▲ ATMA가 스스로 멈춤 → 다시 시작");
+                sniffStarted = false;
+                sleep(200);
             }
         } catch (IOException ex) {
             setState(5, "▲ OBD 엿듣기 끊김: " + shortMsg(ex));
