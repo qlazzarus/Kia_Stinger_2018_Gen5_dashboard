@@ -1,0 +1,151 @@
+package com.stinger.dashboard.core;
+
+import java.util.Properties;
+
+/** 껐다 켜도 남아야 하는 값. 시각은 모두 elapsedRealtime(ms)이고 다시 부팅하면 0부터 센다. */
+public final class State {
+    // 이번 주행. raw는 식을 곱하기 전 값에 시간(h)을 곱한 것이라, 나중에 곱하기를 고치면 쓴 양도 함께 바뀐다.
+    public boolean trip, ended = true;
+    public long alive = -1;
+    public double offMs, tripMs, tripRaw, tripH, tripKm, tickKm;
+    public int tripOdo = -1;
+    public boolean ticked;
+
+    // 지금까지 쓴 연료 전체와, 연료량을 넣은 때의 값
+    public double lifeRaw, lifeH, leftBase = Double.NaN, leftRaw, leftH;
+
+    public int lastOdo = -1;
+
+    // DPF 재생
+    public boolean regenOn;
+    public double regenMs, regenFrom = Double.NaN;
+    /** 지난번 재생이 시작된 양(g)과, 재생이 끝난 때의 누적 거리. */
+    public double startG = Double.NaN;
+    public int regenOdo = -1;
+    /** 재생 표시가 꺼진 때의 누적 거리. 끝난 것으로 보이지만 아직 60초가 안 됐을 때만 있다. 그 사이 시동을 꺼도 잃지 않게 저장한다. */
+    public int regenEnd = -1;
+
+    public int price = 1550;
+    /** 주행 기록(CSV)을 남길지. */
+    public boolean log = true;
+
+    // 작은 창 위치
+    public int naviX = 604, naviY = 350, cpX = 604, cpY = 396;
+
+    /** 고른 OBD 어댑터의 블루투스 MAC 주소. 비어 있으면 쓰지 않는다. */
+    public String obdMac = "";
+    /** 고른 USB OBD 어댑터 ID(`USB:VVVV:PPPP`). 비어 있으면 쓰지 않는다. */
+    public String obdUsb = "";
+
+    public void save(Properties p) {
+        p.setProperty("trip", trip + "|" + ended + "|" + alive + "|" + offMs + "|" + tripMs + "|" + tripRaw + "|" + tripH + "|" + tripKm + "|" + tickKm + "|" + tripOdo + "|" + ticked);
+        p.setProperty("life", lifeRaw + "|" + lifeH + "|" + leftBase + "|" + leftRaw + "|" + leftH);
+        p.setProperty("odo", "" + lastOdo);
+        p.setProperty("regen", regenOn + "|" + regenMs + "|" + regenFrom + "|" + startG + "|" + regenOdo);
+        p.setProperty("regenEnd", "" + regenEnd);
+        p.setProperty("price", "" + price);
+        p.setProperty("log", "" + log);
+        p.setProperty("window", naviX + "|" + naviY + "|" + cpX + "|" + cpY);
+        p.setProperty("obd", obdMac == null ? "" : obdMac);
+        p.setProperty("obdusb", obdUsb == null ? "" : obdUsb);
+    }
+
+    /** 묶음마다 따로 읽어, 하나가 깨져도 나머지는 살린다. */
+    public static State load(Properties p) {
+        State s = new State();
+        try {
+            String[] a = part(p, "trip", 11);
+            State n = new State();
+            n.trip = Boolean.parseBoolean(a[0]);
+            n.ended = Boolean.parseBoolean(a[1]);
+            n.alive = Long.parseLong(a[2]);
+            n.offMs = num(a[3]);
+            n.tripMs = num(a[4]);
+            n.tripRaw = num(a[5]);
+            n.tripH = num(a[6]);
+            n.tripKm = num(a[7]);
+            n.tickKm = num(a[8]);
+            n.tripOdo = Integer.parseInt(a[9]);
+            n.ticked = Boolean.parseBoolean(a[10]);
+            s = n;
+        } catch (RuntimeException e) {
+            // 처음 값으로 둔다
+        }
+        try {
+            String[] a = part(p, "life", 5);
+            double r = num(a[0]), h = num(a[1]), b = Double.parseDouble(a[2]), lr = num(a[3]), lh = num(a[4]);
+            s.lifeRaw = r;
+            s.lifeH = h;
+            s.leftBase = b;
+            s.leftRaw = lr;
+            s.leftH = lh;
+        } catch (RuntimeException e) {
+            // 처음 값으로 둔다
+        }
+        try {
+            s.lastOdo = Integer.parseInt(part(p, "odo", 1)[0]);
+        } catch (RuntimeException e) {
+            // 처음 값으로 둔다
+        }
+        try {
+            String[] a = part(p, "regen", 5);
+            double ms = num(a[1]), from = Double.parseDouble(a[2]), g = Double.parseDouble(a[3]);
+            int o = Integer.parseInt(a[4]);
+            s.regenOn = Boolean.parseBoolean(a[0]);
+            s.regenMs = ms;
+            s.regenFrom = from;
+            s.startG = g;
+            s.regenOdo = o;
+        } catch (RuntimeException e) {
+            // 처음 값으로 둔다
+        }
+        try {
+            s.regenEnd = Integer.parseInt(part(p, "regenEnd", 1)[0]);
+        } catch (RuntimeException e) {
+            // 처음 값으로 둔다
+        }
+        try {
+            int v = Integer.parseInt(part(p, "price", 1)[0]);
+            if (v >= 100 && v <= 9999) s.price = v;
+        } catch (RuntimeException e) {
+            // 처음 값으로 둔다
+        }
+        s.log = !"false".equals(p.getProperty("log"));
+        try {
+            String[] a = part(p, "window", 4);
+            int[] v = new int[4];
+            for (int i = 0; i < 4; i++) v[i] = Cfg.clamp(Integer.parseInt(a[i]), 0, 800);
+            s.naviX = v[0];
+            s.naviY = v[1];
+            s.cpX = v[2];
+            s.cpY = v[3];
+        } catch (RuntimeException e) {
+            // 처음 값으로 둔다
+        }
+        String mac = p.getProperty("obd");
+        if (mac != null) {
+            mac = mac.trim().toUpperCase(java.util.Locale.US);
+            if (mac.matches("[0-9A-F]{2}(:[0-9A-F]{2}){5}")) s.obdMac = mac;
+        }
+        String usb = p.getProperty("obdusb");
+        if (usb != null) {
+            usb = usb.trim().toUpperCase(java.util.Locale.US);
+            if (usb.matches("USB:[0-9A-F]{4}:[0-9A-F]{4}")) s.obdUsb = usb;
+        }
+        return s;
+    }
+
+    private static String[] part(Properties p, String key, int n) {
+        String v = p.getProperty(key);
+        if (v == null) throw new IllegalArgumentException(key);
+        String[] a = v.split("\\|");
+        if (a.length != n) throw new IllegalArgumentException(key);
+        return a;
+    }
+
+    private static double num(String s) {
+        double v = Double.parseDouble(s);
+        if (Double.isNaN(v) || Double.isInfinite(v)) throw new IllegalArgumentException(s);
+        return v;
+    }
+}

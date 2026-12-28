@@ -12,6 +12,17 @@ No source code from these projects is included in the current `rom/` tooling. If
 app code or assets are derived from them, their MIT copyright and permission notices
 must be retained in the relevant files and in this NOTICE.
 
+## Dashboard app (`apps/`)
+
+- The app code in `apps/app/` is original work for this project (MIT), with signal-formula
+  ideas from the MIT-licensed projects above. Their notices are retained in
+  `apps/app/assets/NOTICE.txt`.
+- Some Kia Stinger 2.2 diesel DID/UDS definitions and verification were cross-checked against
+  **OBDb/Kia-Stinger** (https://github.com/OBDb/Kia-Stinger), licensed CC BY-SA 4.0.
+  The app does not bundle OBDb's database; referenced definitions are noted in `apps/docs/`.
+- Prebuilt release APK `apps/dashboard.apk` is signed with a project-specific key. The signing
+  key and password are not included in this repository.
+
 ## Proprietary content
 
 This repository does **not** include, and must not be used to redistribute:

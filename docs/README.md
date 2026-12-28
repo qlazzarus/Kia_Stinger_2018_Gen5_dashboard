@@ -8,5 +8,9 @@
 - [`STATUS.md`](STATUS.md) — 진행 상태 기록 (초기 문서)
 - `images/` — 실차 스크린샷
 
+앱 문서: [`../apps/README.md`](../apps/README.md) — 대시보드 앱 개요·빌드·기능,
+[`../apps/docs/CHANGELOG.md`](../apps/docs/CHANGELOG.md) — 앱 변경 기록·OBD 요청표,
+[`../apps/docs/VEHICLE_TEST.md`](../apps/docs/VEHICLE_TEST.md) — 실차 로그 검증 결과
+
 루트 문서: [`../README.md`](../README.md), [`../README_en.md`](../README_en.md),
 [`../INSTALL.md`](../INSTALL.md), [`../NOTICE.md`](../NOTICE.md)

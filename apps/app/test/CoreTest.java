@@ -1,0 +1,925 @@
+import com.stinger.dashboard.core.*;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.HashSet;
+import java.util.Properties;
+import java.util.Set;
+
+/** PC에서 도는 계산 시험. 예시 신호와 기대값은 ui-mockup.html의 네 상태에서 가져왔다. */
+public class CoreTest {
+    static int bad, n;
+
+    static void eq(String what, double want, double got) {
+        n++;
+        if (Double.isNaN(want) ? !Double.isNaN(got) : Double.isNaN(got) || Math.abs(want - got) > 1e-6) fail(what, "" + want, "" + got);
+    }
+
+    static void near(String what, double want, double got, double tol) {
+        n++;
+        if (Double.isNaN(got) || Math.abs(want - got) > tol) fail(what, want + " ±" + tol, "" + got);
+    }
+
+    static void is(String what, Object want, Object got) {
+        n++;
+        if (want == null ? got != null : !want.equals(got)) fail(what, "" + want, "" + got);
+    }
+
+    static void fail(String what, String want, String got) {
+        bad++;
+        System.out.println("FAIL " + what + ": want " + want + ", got " + got);
+    }
+
+    static byte[] b(String s) {
+        String[] a = s.split(" ");
+        byte[] d = new byte[a.length];
+        for (int i = 0; i < d.length; i++) d[i] = (byte) Integer.parseInt(a[i], 16);
+        return d;
+    }
+
+    static final String SAME = "545:E0 00 1A 00 80 00 00 00,593:00 01 24 24 25 25 00 00,549:46 82 56 A4 1F 20 5C 00,";
+    static final String OK = SAME + "316:0D 3A E8 1C 2F 14 48 81,329:40 B5 80 11 20 28 1F 16,547:7D 1F 69 3C 00 80 00 00,111:00 45 80 22 79 E8 1C 05,112:20 05 00 00 00 00 10 00,492:00 52 00 08 17 03 3E 10,200:5D 00 5A 00 00 00 00 00,5D7:23 00 23 0A 80 01 48 F2,84ED:48 0C D9 74 00 00 00 00,8611:01 48 00 00 00 00 00 00,8610:05 C4 03 48 00 07 76 07 6D 0B 1F,84D7:15 01 03 00 00 00 20 00,84D5:31 57 00 00 00 00 08 00";
+    static final String REGEN = SAME + "316:0D 3A C8 19 2F 14 48 81,329:40 B9 80 11 20 28 1F 16,547:7D 1F 6D 3C 00 80 00 00,111:00 45 80 22 7C C8 19 04,112:20 05 00 00 00 00 10 00,492:00 25 00 08 23 01 3E 10,200:6F 00 5A 00 00 00 00 00,5D7:21 40 1C 47 20 01 48 F2,84ED:3A 0C D9 74 00 00 00 00,8611:01 3A 00 00 00 00 00 00,8610:05 C4 03 3A 00 07 76 07 6D 0B 1F,84D7:15 01 03 00 00 00 20 00,84D5:31 57 00 00 00 00 08 00";
+    static final String STOP = SAME + "316:0D 3A 30 0C 2F 14 48 81,329:40 B5 80 11 20 28 1F 16,547:7D 1F 6C 3C 00 80 00 00,111:00 40 80 22 76 30 0C 04,112:20 00 00 00 00 00 10 00,492:00 2D 00 08 17 00 3E 10,200:0F 00 5A 00 00 00 00 00,5D7:23 00 23 00 00 01 48 F2,84ED:00 0C D9 74 00 00 00 00,8611:01 00 00 00 00 00 00 00,8610:05 E4 43 00 00 07 76 07 6D 0B 1F,84D7:10 01 03 00 00 00 20 00,84D5:31 57 00 00 00 00 08 00";
+
+    static void feed(Model m, String set, long t) {
+        for (String f : set.split(",")) {
+            String[] a = f.split(":");
+            m.frame(Integer.parseInt(a[0], 16), b(a[1]), t);
+        }
+    }
+
+    static byte[] odoSpeed(int kmh, int odo) {
+        odo = odo * 10 + 9;
+        return new byte[] {(byte) kmh, (byte) (odo >> 16), (byte) (odo >> 8), (byte) odo, 0, 0, 0, 0};
+    }
+
+    /** 실차에서 온 PERIODIC_AVN_STATUS의 모양. */
+    static byte[] avn(int kmh, boolean engine) {
+        return new byte[] {5, (byte) (engine ? 0xC4 : 0x44), (byte) (kmh > 0 ? 3 : 0x43), (byte) kmh, 0, 7, 0x76, 7, 0x6D, 0x0B, 0x1F};
+    }
+
+    static byte[] odo5d7(int odo) {
+        return new byte[] {0x23, 0, 0x23, 0, 0, (byte) (odo >> 16), (byte) (odo >> 8), (byte) odo};
+    }
+
+    static byte[] le(int v) {
+        return new byte[] {(byte) v, (byte) (v >> 8), 0, 0, 0, 0, 0, 0};
+    }
+
+    static byte[] rpm(int v) {
+        int r = v * 4;
+        return new byte[] {0, 0, (byte) r, (byte) (r >> 8), 0, 0, 0, 0};
+    }
+
+    static byte[] ems19(int soot, int regen) {
+        return new byte[] {0, 0x52, 0, 8, (byte) soot, (byte) regen, 0, 0};
+    }
+
+    static void check(Model m, String name, String[] ids, double[] want) {
+        for (int i = 0; i < ids.length; i++) {
+            Item it = Items.ALL.get(ids[i]);
+            String s = Fmt.dec(want[i], it.dec), g = Double.isNaN(m.shown(ids[i])) ? "—" : Fmt.dec(m.shown(ids[i]), it.dec);
+            is(name + " " + ids[i], s, g);
+        }
+    }
+
+    static double alt(Model m, String id, int src) {
+        Item i = Items.ALL.get(id);
+        Cfg c = Cfg.def(i);
+        c.use(i, i.src[src].key);
+        return m.shown(i, c);
+    }
+
+    static void formulas() {
+        String[] ids = {"rpm", "spd", "num", "cool", "atf", "boost", "flow", "dte", "odo", "soot", "iat", "tp0", "tp1", "tp2", "tp3", "bv", "ba", "bs", "bt", "bh", "baro", "out"};
+        Model m = new Model();
+        m.month = 24324;
+        feed(m, OK, 1000);
+        check(m, "ok", ids, new double[] {1850, 72, 5, 88, 81, .62, 4.3, 560, 84210, 14.4, 31, 36, 36, 37, 37, 14.1, 6.5, 86, 24, 92, 1013, 9});
+        is("ok gear", "D5", m.gear());
+        is("ok lock", "ON", m.text("lock"));
+        eq("ok regen (3 = 값 없음)", Double.NaN, m.shown("regen"));
+        is("ok boost text", "+0.62", m.text("boost"));
+        near("ok boost LG", -.84, alt(m, "boost", 2), .005);
+        near("ok cluster average", 14, alt(m, "eco", 1), 1e-9);
+        eq("ok odo 84ED", 84210, alt(m, "odo", 1));
+        eq("ok speed 8611", 72, alt(m, "spd", 1));
+        eq("ok lever 111", 3, alt(m, "lev", 1));
+        eq("diag only", Double.NaN, m.shown("dt"));
+        feed(m, REGEN, 1200);
+        check(m, "regen", ids, new double[] {1650, 58, 5, 91, 84, -.14, 5.1, 532, 84210, 21.9, 34, 36, 36, 37, 37, 14.1, 6.5, 86, 24, 92, 1013, 9});
+        eq("regen on", 1, m.shown("regen"));
+        is("regen lock", "OFF", m.text("lock"));
+        is("regen boost text", "−0.14", m.text("boost"));
+        near("regen cluster average", 11.3, alt(m, "eco", 1), 1e-9);
+        feed(m, STOP, 1400);
+        check(m, "stop", ids, new double[] {780, 0, 0, 88, 78, 0, .7, 560, 84210, 14.4, 33, 36, 36, 37, 37, 14.1, 6.5, 86, 24, 92, 1013, 9});
+        is("stop gear", "P", m.gear());
+        is("parked", true, m.parked());
+        eq("regen off", 0, m.shown("regen"));
+
+        // 신호가 끊기면 빠른 값은 2.5초, 느린 값은 60초 뒤 "—"
+        m.tick(3800);
+        eq("rpm fresh", 780, m.shown("rpm"));
+        m.tick(3901);
+        eq("rpm stale", Double.NaN, m.shown("rpm"));
+        eq("coolant kept", 87.75, m.shown("cool"));
+        is("coolant not dim", false, m.dim("cool"));
+        m.tick(31500);
+        is("coolant dim", true, m.dim("cool"));
+        m.tick(61401);
+        eq("coolant stale", Double.NaN, m.shown("cool"));
+
+        // 값 없음 표시
+        long t = 70000;
+        m.frame(0x593, b("00 00 FF FF FF FF 00 00"), t);
+        eq("tyre before report", Double.NaN, m.shown("tp0"));
+        m.frame(0x593, b("00 09 32 32 32 32 00 00"), t);
+        near("tyre in kPa steps", 36.26, m.shown("tp0"), .01);
+        m.frame(0x329, b("40 FF 80 11 20 28 1F 16"), t);
+        eq("coolant none", Double.NaN, m.shown("cool"));
+        m.frame(0x492, b("00 FF 00 FF FF 03 3E 10"), t);
+        eq("boost none", Double.NaN, m.shown("boost"));
+        eq("soot none", Double.NaN, m.shown("soot"));
+        m.frame(0x200, b("FF FF 00 00 00 00 00 00"), t);
+        eq("flow none", Double.NaN, m.shown("flow"));
+        m.frame(0x549, b("46 82 00 00 00 00 5C 00"), t);
+        eq("battery nonsense", Double.NaN, m.shown("bv"));
+        m.frame(0x5D7, b("FF F0 FF C0 00 00 00 00"), t);
+        eq("dte none", Double.NaN, m.shown("dte"));
+        eq("odo zero", Double.NaN, m.shown("odo"));
+        m.frame(0x316, b("00 01"), t);
+        eq("short frame", Double.NaN, m.shown("rpm"));
+        m.frame(0x84D7, b("1A 01 03 00 00 00 20 00"), t);
+        m.frame(0x112, b("20 03 00 00 00 00 10 00"), t);
+        is("unknown lever shows the gear", "3", m.gear());
+    }
+
+    /** 0.1초마다 신호를 주며 seconds초 달린다. odo는 실제 거리의 정수 부분. */
+    static double[] drive(Model m, long t, int seconds, int kmh, int rpm, int flow, double km, int soot, int regen, boolean speed) {
+        for (int i = 0; i < seconds * 10; i++) {
+            t += 100;
+            km += kmh / 36000.0;
+            m.frame(0x316, rpm(rpm), t);
+            m.frame(0x200, le(flow), t);
+            if (speed) {
+                m.frame(0x84ED, odoSpeed(kmh, (int) km), t);
+                m.frame(0x8610, avn(kmh, rpm > 0), t);
+            }
+            if (i % 2 == 0) {
+                m.frame(0x492, ems19(soot, regen), t);
+                m.frame(0x5D7, odo5d7((int) km), t);
+            }
+            if (i % 25 == 0) for (int k = 0; k < 10; k++) m.tick(t);   // 같은 시각에 여러 번 불려도 더해지지 않아야 한다
+            if (i % 2 == 1) m.tick(t);
+        }
+        return new double[] {t, km};
+    }
+
+    static void trip() {
+        Model m = new Model();
+        double[] p = {5000, 84210.3};
+        // 60 km/h, 100 × 0.04608 = 4.608 L/h로 30분
+        p = drive(m, (long) p[0], 1800, 60, 1800, 100, p[1], 23, 0, true);
+        near("trip km", 30, m.shown("dist"), .05);
+        near("trip litres", 2.304, m.shown("used"), .003);
+        near("trip economy", 13.02, m.shown("eco"), .05);
+        near("trip minutes", 30, m.shown("time") / 60000, .02);
+        near("2-min bars", 60 / 4.608, m.bins[Model.BINS - 1], .01);
+        near("cost", 2.304 * 1550, m.cost(), 5);
+        is("not parked", false, m.parked());
+
+        // 남은 연료
+        m.setLeft(50);
+        p = drive(m, (long) p[0], 600, 60, 1800, 100, p[1], 23, 0, true);
+        near("fuel left", 50 - .768, m.shown("left"), .002);
+
+        // 곱하기를 두 배로 고치면 지금까지 쓴 양도 두 배
+        double before = m.shown("used");
+        m.cfg.get("flow").mul *= 2;
+        near("rescaled used", before * 2, m.shown("used"), 1e-6);
+        m.cfg.get("flow").mul /= 2;
+
+        // 신호 대기: 엔진이 2분 꺼졌다 켜져도 같은 주행
+        double km = m.shown("dist");
+        p = drive(m, (long) p[0], 120, 0, 0, 0, p[1], 23, 0, true);
+        eq("standing bar", 0, m.bins[Model.BINS - 1]);
+        p = drive(m, (long) p[0], 60, 60, 1800, 100, p[1], 23, 0, true);
+        near("same trip after auto stop", km + 1, m.shown("dist"), .05);
+
+        // 발을 떼면 연료 0 → 막대는 끝까지
+        p = drive(m, (long) p[0], 6, 60, 1500, 0, p[1], 23, 0, true);
+        eq("fuel cut bar", Model.ECO_TOP, m.bins[Model.BINS - 1]);
+
+        // 저장했다 읽어도 이어진다
+        Properties q = roundTrip(m.save());
+        Model r = new Model();
+        r.load(q);
+        double u = m.shown("used"), d = m.shown("dist");
+        double[] p2 = drive(r, (long) p[0], 1, 0, 800, 0, p[1], 23, 0, true);
+        near("restored used", u, r.shown("used"), .001);
+        near("restored dist", d, r.shown("dist"), .01);
+        near("restored left", m.shown("left"), r.shown("left"), .001);
+
+        // 시동을 끄고 2분 뒤 다시 걸면 새 주행, 남은 연료는 그대로
+        double left = r.shown("left");
+        p2 = drive(r, (long) p2[0] + 120000, 60, 60, 1800, 100, p2[1], 23, 0, true);
+        near("new trip km", 1, r.shown("dist"), .05);
+        near("left carries over", left - .0768, r.shown("left"), .002);
+
+        // 다시 부팅해 시각이 0부터 시작해도 새 주행
+        Model z = new Model();
+        z.load(roundTrip(r.save()));
+        p2 = drive(z, 20000, 60, 60, 1800, 100, p2[1], 23, 0, true);
+        near("after reboot", 1, z.shown("dist"), .05);
+
+        // 엔진이 5분 넘게 멈춰 있으면 다음 시동부터 새 주행
+        p2 = drive(z, (long) p2[0], 320, 0, 0, 0, p2[1], 23, 0, true);
+        p2 = drive(z, (long) p2[0], 60, 60, 1800, 100, p2[1], 23, 0, true);
+        near("after a long stop", 1, z.shown("dist"), .05);
+
+        // 속도가 안 와도 누적 거리로 센다 (1 km 안쪽 오차)
+        Model o = new Model();
+        double[] p3 = drive(o, 5000, 600, 60, 1800, 100, 1000.5, 23, 0, false);
+        near("no speed", 10, o.shown("dist"), 1.01);
+        eq("no speed value", Double.NaN, o.shown("spd"));
+
+        // 처음 시동 전에는 0이 아니라 값 없음
+        Model e = new Model();
+        drive(e, 5000, 5, 0, 0, 0, 1000, 23, 0, true);
+        eq("no trip yet", Double.NaN, e.shown("used"));
+        eq("no trip dist", Double.NaN, e.shown("dist"));
+        eq("left not entered", Double.NaN, e.shown("left"));
+    }
+
+    static void regen() {
+        Model m = new Model();
+        double[] p = {5000, 50000.2};
+        p = drive(m, (long) p[0], 60, 60, 1800, 100, p[1], 35, 0, true);
+        eq("no record yet", Double.NaN, m.shown("km"));
+        p = drive(m, (long) p[0], 300, 60, 1800, 150, p[1], 35, 1, true);
+        is("regen on", true, m.s.regenOn);
+        near("start soot", 21.875, m.s.startG, 1e-9);
+        // 12초 꺼졌다 켜진 것은 끝난 것이 아니다
+        p = drive(m, (long) p[0], 12, 0, 800, 150, p[1], 25, 0, true);
+        p = drive(m, (long) p[0], 300, 60, 1800, 150, p[1], 20, 1, true);
+        eq("pause is not the end", Double.NaN, m.shown("km"));
+        int end = (int) p[1];
+        p = drive(m, (long) p[0], 660, 60, 1800, 100, p[1], 8, 0, true);
+        is("regen off", false, m.s.regenOn);
+        eq("counted from where it went off", (int) p[1] - end, m.shown("km"));
+        near("about 11 km", 11, m.shown("km"), 1);
+
+        // 재생 중에 시동을 끄면 기록하지 않는다
+        int rec = m.s.regenOdo;
+        p = drive(m, (long) p[0], 300, 60, 1800, 150, p[1], 35, 1, true);
+        p = drive(m, (long) p[0], 2, 0, 0, 0, p[1], 35, 0, true);
+        p = drive(m, (long) p[0] + 600000, 120, 60, 1800, 100, p[1], 30, 0, true);
+        eq("interrupted", rec, m.s.regenOdo);
+        is("interrupted off", false, m.s.regenOn);
+
+        // 신호가 끊기면 재생 표시만 꺼지고 기록은 그대로
+        p = drive(m, (long) p[0], 120, 60, 1800, 150, p[1], 35, 1, true);
+        m.tick((long) p[0] + 61000);
+        eq("regen unknown", Double.NaN, m.shown("regen"));
+        eq("record kept", rec, m.s.regenOdo);
+        is("still open", true, m.s.regenOn);
+
+        // 잔량을 확인한 뒤에는 줄지 않은 재생을 끝난 것으로 세지 않는다
+        m.cfg.get("soot").ok = true;
+        p = drive(m, (long) p[0] + 3000, 120, 60, 1800, 150, p[1], 35, 1, true);
+        p = drive(m, (long) p[0], 90, 60, 1800, 100, p[1], 36, 0, true);
+        eq("soot did not fall", rec, m.s.regenOdo);
+        is("closed", false, m.s.regenOn);
+
+        m.setSince(240);
+        near("typed distance", 240, m.shown("km"), 0);
+
+        // 재생이 끝나고 60초가 되기 전에 시동을 꺼도 끝난 것으로 센다. 앱이 새로 켜져도 같다
+        for (int sec : new int[] {10, 30, 55, 65}) {
+            for (int again = 0; again < 2; again++) {
+                Model a = old(400);
+                double[] q = drive(a, 6000, 900, 60, 1800, 150, 50000.2, 35, 1, true);
+                int off = (int) q[1];
+                q = drive(a, (long) q[0], sec, 60, 1800, 100, q[1], 10, 0, true);
+                q = drive(a, (long) q[0], 5, 0, 0, 0, q[1], 10, 0, true);
+                if (again == 1) {
+                    Properties f = roundTrip(a.save());
+                    a = new Model();
+                    a.load(f);
+                    a.rebooted();
+                    q[0] = 20000;
+                } else q[0] += 600000;
+                q = drive(a, (long) q[0], 600, 60, 1800, 100, q[1], 12, 0, true);
+                eq("ended " + sec + " s before switching off, " + again, (int) q[1] - off, a.shown("km"));
+            }
+        }
+
+        // 재생 중에 시동을 껐다가 곧 다시 걸면 끝난 것이 아니다: 신호가 끊긴 40초, 계기판만 온 180초, 키만 켠 90초
+        for (int way = 0; way < 3; way++) {
+            Model a = old(400);
+            double[] q = drive(a, 6000, 120, 60, 1800, 150, 50000.2, 35, 1, true);
+            if (way == 0) q[0] += 40000;
+            else if (way == 1) {
+                for (int i = 0; i < 720; i++) {
+                    q[0] += 250;
+                    a.frame(0x8610, avn(0, false), (long) q[0]);
+                    a.frame(0x84ED, odoSpeed(0, (int) q[1]), (long) q[0]);
+                    a.tick((long) q[0]);
+                }
+            } else q = drive(a, (long) q[0], 90, 0, 0, 0, q[1], 35, 0, true);
+            q = drive(a, (long) q[0], 180, 60, 1800, 100, q[1], 33, 0, true);
+            eq("cut off, way " + way, (int) q[1] - 49600, a.shown("km"));
+            is("cut off closed " + way, false, a.s.regenOn);
+        }
+
+        // 껐다 켜도 재생이 이어지면 한 번의 재생이다
+        Model c = old(400);
+        double[] q = drive(c, 6000, 120, 60, 1800, 150, 50000.2, 35, 1, true);
+        q = drive(c, (long) q[0], 20, 60, 1800, 150, q[1], 33, 0, true);
+        q = drive(c, (long) q[0], 300, 60, 1800, 150, q[1], 20, 1, true);
+        q = drive(c, (long) q[0], 2, 0, 0, 0, q[1], 20, 0, true);
+        q = drive(c, (long) q[0] + 600000, 60, 60, 1800, 100, q[1], 20, 0, true);
+        eq("came back on, then cut off", (int) q[1] - 49600, c.shown("km"));
+    }
+
+    /** 지난 재생 뒤 km만큼 달린 차. 누적 거리는 50,000 km. */
+    static Model old(int km) {
+        Model m = new Model();
+        drive(m, 5000, 1, 0, 800, 50, 50000.2, 30, 0, true);
+        m.setSince(km);
+        return m;
+    }
+
+    /** 누적 거리를 못 받거나 고칠 때, 그리고 다시 부팅했을 때. */
+    static void odometer() {
+        Item odo = Items.ALL.get("odo");
+        Model m = new Model();
+        double[] p = drive(m, 5000, 600, 60, 1800, 100, 1000.5, 23, 0, true);
+        m.cfg.get("odo").use(odo, Cfg.OFF);
+        p = drive(m, (long) p[0], 1800, 60, 1800, 100, p[1], 23, 0, true);
+        near("odometer switched off", 40, m.shown("dist"), .6);
+        near("economy without odometer", 13.02, m.shown("eco"), .25);
+        m.cfg.get("odo").use(odo, odo.src[0].key);
+        p = drive(m, (long) p[0], 600, 60, 1800, 100, p[1], 23, 0, true);
+        near("odometer back on", 50, m.shown("dist"), 1.1);
+
+        Model a = new Model();
+        p = drive(a, 5000, 600, 60, 1800, 100, 1000.5, 23, 0, true);
+        a.setSince(100);
+        double was = a.shown("odo");
+        a.cfg.get("odo").add = 500;
+        a.odoEdited(was);
+        eq("since kept", 100, a.shown("km"));
+        p = drive(a, (long) p[0], 60, 60, 1800, 100, p[1], 23, 0, true);
+        near("corrected odometer is not distance", 11, a.shown("dist"), 1.01);
+        eq("corrected odometer", (int) p[1] + 500, a.shown("odo"));
+        near("since goes on", 101, a.shown("km"), 1);
+
+        Model b = new Model();
+        p = drive(b, 35000, 100, 60, 1800, 100, 1000.5, 23, 0, true);
+        Properties f = roundTrip(b.save());
+        b = new Model();
+        b.load(f);
+        b.rebooted();
+        drive(b, 160000, 60, 60, 1800, 100, p[1], 23, 0, true);
+        near("no trip carried over a reboot", 1, b.shown("dist"), .05);
+    }
+
+    static Properties roundTrip(Properties p) {
+        try {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            p.store(o, null);
+            Properties q = new Properties();
+            q.load(new ByteArrayInputStream(o.toByteArray()));
+            return q;
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    static void settings() {
+        Model m = new Model();
+        feed(m, OK, 1000);
+        Cfg c = m.cfg.get("spd");
+        // 속도 식을 0으로 망가뜨려도 달리는 중에는 설정이 열리지 않는다
+        c.mul = .001;
+        c.add = -100;
+        eq("broken speed", Double.NaN, m.shown("spd"));
+        is("still locked", false, m.parked());
+        c.use(Items.ALL.get("spd"), Cfg.OFF);
+        is("locked with speed off", false, m.parked());
+        // 레버를 늘 0인 자리로 잘못 골라 P로 나와도 마찬가지다
+        m.cfg.get("lev").at = 3;
+        eq("lever reads P", 0, m.shown("lev"));
+        is("locked with a wrong lever", false, m.parked());
+        m.cfg.put("lev", Cfg.def(Items.ALL.get("lev")));
+
+        Cfg s = m.cfg.get("soot");
+        s.mul = .7;
+        s.ok = true;
+        m.cfg.get("lev").map = new int[] {0, 7, -1, 5};
+        m.cfg.get("boost").use(Items.ALL.get("boost"), "0x492b");
+        m.maint[0].last = 80000;
+        m.maint[0].at = 24310;
+        m.maint[0].every = 8000;
+        m.s.price = 1620;
+        m.s.cpX = 10;
+        Model r = new Model();
+        r.load(roundTrip(m.save()));
+        eq("mul", .7, r.cfg.get("soot").mul);
+        is("ok", true, r.cfg.get("soot").ok);
+        eq("lever map", -1, r.cfg.get("lev").map[2]);
+        is("source", "0x492b", r.cfg.get("boost").src);
+        is("off", Cfg.OFF, r.cfg.get("spd").src);
+        eq("maint", 80000, r.maint[0].last);
+        eq("every", 8000, r.maint[0].every);
+        eq("price", 1620, r.s.price);
+        eq("window", 10, r.s.cpX);
+        for (Item i : Items.ALL.values()) is("cfg " + i.id, true, m.cfg.get(i.id).same(r.cfg.get(i.id)));
+
+        // 깨진 저장 파일
+        Properties p = m.save();
+        p.setProperty("c.soot", "0x492|9|99|x");
+        p.setProperty("trip", "junk");
+        p.setProperty("m.oil", "1|2");
+        p.setProperty("price", "-5");
+        p.remove("window");
+        r.load(p);
+        eq("bad cfg", .38824, r.cfg.get("soot").mul);
+        eq("bad maint", 10000, r.maint[0].every);
+        eq("bad price", 1550, r.s.price);
+        eq("no window", 604, r.s.cpX);
+        eq("odo kept", 84210, r.s.lastOdo);
+        r.load(new Properties());
+        eq("empty", -1, r.s.lastOdo);
+    }
+
+    /** 2026-12-28 실차: 엔진 신호(0x88xx)는 하나도 없고, 상태는 0.5초마다, 나머지는 바뀔 때만 온다. */
+    static void realCar() {
+        Model m = new Model();
+        long t = 1000;
+        m.frame(0x8610, b("05 e4 43 00 00 07 76 07 6d 0b 1f"), t);
+        m.frame(0x5D7, b("13 c0 00 00 00 03 40 35"), t);
+        eq("range", 316, m.shown("dte"));
+        eq("odometer", 213045, m.shown("odo"));
+        eq("cluster average 0 is no value", Double.NaN, alt(m, "eco", 1));
+        eq("lever not seen yet", Double.NaN, m.shown("lev"));
+        is("parked before the first lever message", true, m.parked());
+        eq("engine on", 1, m.engine());
+        // 정차한 채 10분: 다시 오지 않아도 마지막 값이 지금 값이다
+        for (int i = 0; i < 1200; i++) {
+            t += 500;
+            m.frame(0x8610, b("05 e4 43 00 00 07 6d 07 65 0b 1e"), t);
+            m.tick(t);
+        }
+        eq("range kept", 316, m.shown("dte"));
+        eq("odometer kept", 213045, m.shown("odo"));
+        is("range not dim", false, m.dim("dte"));
+        near("time runs while idling", 10, m.shown("time") / 60000, .02);
+        // 출발
+        m.frame(0x84D7, b("15 01 03 00 00 00 40 00"), t);
+        is("gear D", "D", m.gear());
+        is("settings open at a standstill", true, m.parked());
+        m.frame(0x84D5, b("31 57 00 00 00 00 08 00"), t);
+        eq("outside", 9, m.shown("out"));
+        for (int i = 0; i < 240; i++) {
+            t += 500;
+            m.frame(0x8610, b("05 c4 03 3c 00 07 6d 07 65 0b 1e"), t);
+            if (i % 120 == 119) m.frame(0x5D7, new byte[] {0x13, (byte) 0xb0, 0, 0, 0, 3, 0x40, (byte) (0x36 + i / 120)}, t);
+            m.tick(t);
+        }
+        eq("speed", 60, m.shown("spd"));
+        is("moving", false, m.parked());
+        near("distance", 2, m.shown("dist"), .05);
+        m.frame(0x84ED, b("00 20 82 1b 00 00 00 00"), t);
+        eq("odometer in 0.1 km", 213045, alt(m, "odo", 1));
+        String[] lev = {"16", "17", "10", "18", "14"}, want = {"N", "R", "P", "D", "D"};
+        for (int i = 0; i < 5; i++) {
+            m.frame(0x84D7, b(lev[i] + " 01 03 00 00 00 20 00"), t);
+            is("lever " + lev[i], want[i], m.gear());
+        }
+        // 엔진을 끄면 시간이 멈추고, 제어기가 조용해지면 1분 뒤 값도 없어진다
+        double min = m.shown("time");
+        for (int i = 0; i < 20; i++) {
+            t += 500;
+            m.frame(0x8610, b("05 64 43 00 00 07 6d 07 65 0b 1e"), t);
+            m.tick(t);
+        }
+        eq("engine off", 0, m.engine());
+        m.tick(t + 3000);
+        eq("engine unknown", -1, m.engine());
+        eq("speed gone", Double.NaN, m.shown("spd"));
+        eq("range still there", 315, m.shown("dte"));
+        m.tick(t + 61000);
+        eq("range gone", Double.NaN, m.shown("dte"));
+    }
+
+    /** 1.2에서 저장한 설정은 손대지 않은 것만 새 출처로 바뀐다. */
+    static void upgrade() {
+        Item lev = Items.ALL.get("lev");
+        for (int way = 0; way < 4; way++) {
+            Model m = new Model();
+            m.cfg.get("lev").use(lev, "0x111");
+            if (way == 1) m.cfg.get("lev").ok = true;
+            if (way == 2) m.cfg.get("lev").map[0] = 1;
+            Properties p = roundTrip(m.save());
+            if (way < 3) p.setProperty("format", "1");
+            p.setProperty("c.spd", "0x84ED|0|0|1.0|0.0|1|0,7,6,5|0");
+            p.remove("c.out");
+            Model r = new Model();
+            r.load(p);
+            is("speed source " + way, "0x8610", r.cfg.get("spd").src);
+            is("lever source " + way, way > 0 ? "0x111" : "0x84D7", r.cfg.get("lev").src);
+            is("new item " + way, "0x84D5", r.cfg.get("out").src);
+        }
+    }
+
+    /** OBD 답(서비스·번호를 뺀 데이터)을 넣었을 때의 값과, OBD가 없을 때 CAN으로 넘어가는지. */
+    static void obd() {
+        Model m = new Model();
+        long t = 1000;
+        m.frame(Obd.RPM, b("09 FC"), t);
+        eq("obd rpm", 639, m.shown("rpm"));
+        m.frame(Obd.COOL, b("7B"), t);
+        eq("obd coolant", 83, m.shown("cool"));
+        m.frame(Obd.FLOW, b("00 64"), t);
+        near("obd flow", 5.0, m.shown("flow"), 1e-9);
+        byte[] baro = new byte[10];
+        baro[9] = 74;
+        m.frame(Obd.BARO, baro, t);
+        near("obd baro", 74 * 13.72549, m.shown("baro"), 1e-4);
+        byte[] map = new byte[1];
+        map[0] = 101;
+        m.frame(Obd.MAP, map, t);
+        near("obd boost", (101 * 10 - 74 * 13.72549) / 1000, m.shown("boost"), 1e-4);
+
+        byte[] atf = new byte[24];
+        atf[13] = (byte) (90 + 40);
+        atf[20] = 8;
+        atf[21] = 3;
+        atf[22] = 0x10;
+        m.frame(Obd.ATF, atf, t);
+        eq("obd atf", 90, m.shown("atf"));
+        eq("obd gear", 3, m.shown("num"));
+        eq("obd lock", 1, m.shown("lock"));
+        Item levI = Items.ALL.get("lev");
+        Cfg lev = Cfg.fromSrc(levI, levI.find("obd:2201A0"));
+        eq("obd lever D", 3, m.shown(levI, lev));
+        atf[20] = 11;
+        m.frame(Obd.ATF, atf, t);
+        eq("obd lever P", 0, m.shown(levI, lev));
+        atf[20] = 10;
+        m.frame(Obd.ATF, atf, t);
+        eq("obd lever R", 1, m.shown(levI, lev));
+        atf[20] = 9;
+        m.frame(Obd.ATF, atf, t);
+        eq("obd lever N", 2, m.shown(levI, lev));
+        atf[20] = 12;
+        m.frame(Obd.ATF, atf, t);
+        eq("obd lever sport D", 3, m.shown(levI, lev));
+
+        byte[] dpf = new byte[40];
+        dpf[20] = 78;
+        dpf[31] = 50;
+        dpf[32] = 100;
+        m.frame(Obd.DPF, dpf, t);
+        near("obd dp", 50 * 4.31373 - 100, m.shown("dp"), 1e-4);
+        near("obd dt", 100 * 4.70588 + 99, m.shown("dt"), 1e-4);
+        near("obd iat", 78 * .784314 - 50, m.shown("iat"), 1e-4);
+        eq("obd regen on", 1, m.shown("regen"));
+        dpf[32] = 80;
+        m.frame(Obd.DPF, dpf, t + 1000);
+        eq("obd regen off", 0, m.shown("regen"));
+
+        byte[] soot = new byte[8];
+        soot[7] = 37;
+        m.frame(Obd.SOOT, soot, t);
+        near("obd soot", 37 * .38824, m.shown("soot"), 1e-4);
+
+        byte[] since = new byte[54];
+        since[36] = 10;
+        since[46] = 1;
+        since[47] = 2;
+        m.frame(Obd.SINCE, since, t);
+        near("obd km", (256 + 2) * .256, m.shown("km"), 1e-6);
+        Item dpI = Items.ALL.get("dp");
+        near("obd dp ED03", 10 * 4.31373, m.shown(dpI, Cfg.fromSrc(dpI, dpI.find("obd:22ED03"))), 1e-4);
+
+        byte[] bat = new byte[24];
+        bat[6] = 65;
+        bat[7] = (byte) 160;
+        bat[8] = (byte) 128;
+        bat[9] = 86;
+        bat[10] = 92;
+        bat[20] = 70;
+        m.frame(Obd.BAT, bat, t);
+        near("obd bv", 14.0, m.shown("bv"), 0.001);
+        near("obd ba", 6.5, m.shown("ba"), 0.001);
+        near("obd bt", 24, m.shown("bt"), 0.001);
+        eq("obd bs", 86, m.shown("bs"));
+        eq("obd bh", 92, m.shown("bh"));
+        eq("obd bc", 70, m.shown("bc"));
+
+        byte[] tp = new byte[20];
+        tp[4] = 100;
+        tp[5] = 83;
+        tp[8] = 110;
+        tp[9] = 90;
+        tp[12] = 120;
+        tp[13] = 80;
+        tp[16] = (byte) 130;
+        tp[17] = 70;
+        m.frame(Obd.TPMS_REQ, tp, t);
+        near("obd tp0", 100 * .199098, m.shown("tp0"), 1e-6);
+        eq("obd tt0", 33, m.shown("tt0"));
+        near("obd tp3", 130 * .199098, m.shown("tp3"), 1e-6);
+        eq("obd tt2 wheel3", 30, m.shown("tt2"));
+        eq("obd tt3 wheel4", 20, m.shown("tt3"));
+
+        byte[] fuel = new byte[5];
+        fuel[4] = 72;
+        m.frame(Obd.FUEL, fuel, t);
+        eq("obd fuel left", 36, m.shown("left"));
+
+        // EGR은 0169가 1바이트(00)만 주고 012C/012D 값도 신뢰할 수 없어 v1.6에서 뺐다.
+
+        // 엔진 응답이 끊기면 빠른 값은 2.5초 뒤 사라진다
+        m.tick(t + 1000);
+        m.tick(t + 4001);
+        eq("obd rpm stale", Double.NaN, m.shown("rpm"));
+    }
+
+    static void elm() {
+        Elm.Reply r = Elm.parse("7E804410C09FC\r", Obd.get(Obd.RPM));
+        is("elm state", Elm.OK, r.state);
+        is("elm rpm bytes", "09 FC", hex(r.d));
+        String dpf = "7E8104E62E0F1EFFF3B\r7E82100000BC7D40000\r7E822A64ABFA598571A\r7E8235C875D8171560D\r7E8243000102E340000\r7E82500000000000000\r7E826BE9FFF5F002E8B\r7E827888A7F00268D85\r7E828867F4800000088\r7E82988020002003E4D\r7E82AE0053BB14CB14C\r7E82B0041AAAAAAAAAA\r";
+        r = Elm.parse(dpf, Obd.get(Obd.DPF));
+        is("elm dpf state", Elm.OK, r.state);
+        eq("elm dpf len", 75, r.d.length);
+        eq("elm dpf AF", 0, r.d[31] & 255);
+        eq("elm dpf AG", 0, r.d[32] & 255);
+        eq("elm dpf U", 129, r.d[20] & 255);
+        r = Elm.parse("7E8037F2231\r", Obd.get(Obd.DPF));
+        is("elm refused", Elm.REFUSED, r.state);
+        eq("elm refused code", 0x31, r.code);
+
+        Set<Integer> fast = new HashSet<Integer>();
+        fast.add(Obd.RPM);
+        Set<Integer> all = new HashSet<Integer>();
+        all.add(Obd.RPM);
+        all.add(Obd.COOL);
+        Poll p = new Poll();
+        Obd.Req q = p.next(fast, 0);
+        is("poll fast first", Obd.RPM, q.key);
+        p.done(q, Elm.OK, 0);
+        is("poll fast waits 250ms", null, p.next(fast, 100));
+        q = p.next(fast, 500);
+        is("poll fast again", Obd.RPM, q.key);
+        p.done(q, Elm.OK, 500);
+        Obd.Req slow = p.next(all, 500);
+        is("poll slow next", Obd.COOL, slow.key);
+        p.done(slow, Elm.REFUSED, 500);
+        Set<Integer> cool = new HashSet<Integer>();
+        cool.add(Obd.COOL);
+        is("refused not asked again", null, p.next(cool, 100000));
+        is("one refused", 1, p.refused());
+    }
+
+    static String hex(byte[] d) {
+        StringBuilder b = new StringBuilder();
+        for (byte x : d) b.append(b.length() == 0 ? "" : " ").append(String.format("%02X", x & 255));
+        return b.toString();
+    }
+
+    static void maint() {
+        Maint m = Maint.all()[0];
+        int now = 2026 * 12 + 11;
+        is("no record", null, m.left(84210, now));
+        m.last = 75000;
+        m.at = 2026 * 12 + 2;
+        Maint.Left l = m.left(84210, now);
+        is("km first", true, l.km);
+        eq("km left", 790, l.value);
+        eq("months left", 3, l.other);
+        is("soon", true, l.soon);
+        is("late", false, l.late);
+        l = m.left(85500, now);
+        eq("over", -500, l.value);
+        is("late", true, l.late);
+        l = m.left(76000, now);
+        is("months first", false, l.km);
+        eq("months", 3, l.value);
+        l = m.left(-1, now);
+        is("no odometer", false, l.km || l.hasOther);
+        l = m.left(84210, 0);
+        is("no clock", true, l.km && !l.hasOther);
+        m.every = 0;
+        m.months = 0;
+        is("no interval", null, m.left(84210, now));
+    }
+
+    static void text() {
+        is("dec", "14.4", Fmt.dec(14.375, 1));
+        is("neg", "−3.5", Fmt.dec(-3.46, 1));
+        is("neg zero", "0.00", Fmt.dec(-.004, 2));
+        is("signed", "+0.62", Fmt.signed(.619, 2));
+        is("signed zero", "0.00", Fmt.signed(.004, 2));
+        is("comma", "1,234,567", Fmt.comma(1234567));
+        is("comma 3", "999", Fmt.comma(999));
+        is("comma neg", "−1,000", Fmt.comma(-1000));
+        is("num", "0.04608", Fmt.num(.04608));
+        is("num int", "256", Fmt.num(256));
+        is("num neg", "−48", Fmt.num(-48));
+        is("num zero", "0", Fmt.num(0));
+        is("hm", "1:05", Fmt.hm(65 * 60000 + 59000));
+        is("hex", "0A", Fmt.hex2(10));
+        eq("items", 39, Items.ALL.size());
+    }
+
+    static String num(double v, int k) {
+        StringBuilder b = new StringBuilder();
+        Drive.num(b, v, k);
+        return b.toString();
+    }
+
+    static void drive() {
+        Model m = new Model();
+        StringBuilder b = new StringBuilder();
+        Drive.row(b, "d,t", null, m);
+        String[] h = Drive.header().trim().split(",", -1), r = b.toString().split(",", -1);
+        eq("columns", h.length, r.length);
+        eq("columns without diagnostics", 8 + 39, h.length);
+        for (int i = 2; i < r.length; i++) is("blank " + h[i], "", r[i].trim());
+        feed(m, OK, 1000);
+        m.tick(1000);
+        Drive.Fix f = new Drive.Fix();
+        f.lat = 37.1234567;
+        f.lon = -127.5;
+        b.setLength(0);
+        Drive.row(b, "2026-12-28,10:00:00", f, m);
+        r = b.toString().split(",", -1);
+        String[] want = {"2026-12-28", "10:00:00", "37.123457", "-127.5", "", "", "", ""};
+        for (int i = 0; i < want.length; i++) is(h[i], want[i], r[i]);
+        for (int i = 8; i < h.length; i++) {
+            if (h[i].startsWith("회전수")) is(h[i], "1850", r[i]);
+            if (h[i].startsWith("변속")) is(h[i], "D", r[i]);
+            if (h[i].startsWith("재생 여부")) is(h[i], "", r[i]);   // 예시 신호의 재생 칸은 "값 없음"(3)이다
+            if (h[i].startsWith("배터리 전류")) is(h[i], "6.5", r[i]);
+            if (h[i].startsWith("순간")) is(h[i], "4.285", r[i]);
+        }
+        is("one line", true, b.indexOf("\r\n") == b.length() - 2);
+        is("num", "0.05", num(.05, 3));
+        is("num", "-0.001", num(-.0012, 3));
+        is("num", "0", num(-.0002, 3));
+        is("num", "12.34", num(12.34, 3));
+        is("num", "1000", num(999.9996, 3));
+        is("num", "", num(Double.NaN, 3));
+        State s = new State();
+        Properties p = new Properties();
+        s.save(p);
+        is("log on", true, State.load(p).log);
+        s.log = false;
+        s.save(p);
+        is("log off", false, State.load(p).log);
+        is("log default", true, State.load(new Properties()).log);
+    }
+
+    /** 1.5: 실차 로그에서 나온 문제(배터리 0xFF, TPMS 0, 연료 출렁임, DPF 주기, 음수 차압, 지원 PID) 시험. */
+    static void stage1() {
+        is("fuel poll 1min", 60000L, Obd.get(Obd.FUEL).every);
+        is("dpf fast", true, Obd.get(Obd.DPF).fast());
+        is("maf fast", true, Obd.get(Obd.MAF).fast());
+        is("atf slow", false, Obd.get(Obd.ATF).fast());
+        is("atf poll 3s", 3000L, Obd.get(Obd.ATF).every);
+        is("soot poll 60s", 60000L, Obd.get(Obd.SOOT).every);
+        is("since poll 2min", 120000L, Obd.get(Obd.SINCE).every);
+        is("cool poll 10s", 10000L, Obd.get(Obd.COOL).every);
+        is("tpms poll 30s", 30000L, Obd.get(Obd.TPMS_REQ).every);
+        is("egr removed", false, Items.ALL.containsKey("egr") || Items.ALL.containsKey("cmd") || Items.ALL.containsKey("egerr"));
+        is("no egr request", false, Obd.has(0x10069) || Obd.has(0x1002C) || Obd.has(0x1002D));
+
+        // 빠른 순환에 MAF·DPF가 들어가고, 느린 요청(냉각수)은 빠른 순환이 끝날 때 하나씩 끼어든다.
+        Set<Integer> want = new HashSet<Integer>();
+        want.add(Obd.COOL);
+        want.add(Obd.DPF);
+        want.add(Obd.MAF);
+        Poll pp = new Poll();
+        Obd.Req pr = pp.next(want, 0);
+        is("fast has maf", Obd.MAF, pr.key);
+        pp.done(pr, Elm.OK, 100);
+        is("fast has dpf", Obd.DPF, pp.next(want, 110).key);
+
+        // 빠른 요청이 due가 아니어도 순번이 밀리지 않는다(예전에는 MAP/FLOW를 건너뛰었다).
+        Set<Integer> fw = new HashSet<Integer>();
+        fw.add(Obd.RPM);
+        fw.add(Obd.FLOW);
+        fw.add(Obd.ATF);
+        Poll pf = new Poll();
+        Obd.Req a = pf.next(fw, 0);
+        is("fast order 1", Obd.RPM, a.key);
+        pf.done(a, Elm.OK, 100);
+        is("fast order 2", Obd.FLOW, pf.next(fw, 150).key);
+
+        byte[] bm = b("BE 1F A8 13");
+        is("pid 0C supported", true, Obd.supports(0, 0x0C, bm));
+        is("pid 0B unsupported", false, Obd.supports(0, 0x0B, bm));
+        is("pid base 42", 0x40, Obd.baseOf(0x42));
+        is("pid 42 supported", true, Obd.supports(0x40, 0x42, b("FF FF FF FF")));
+
+        long t = 1000;
+        Model m = new Model();
+        byte[] bat = new byte[24];
+        java.util.Arrays.fill(bat, (byte) 0xFF);
+        bat[9] = 55;
+        bat[10] = 93;
+        bat[20] = 90;
+        m.frame(Obd.BAT, bat, t);
+        eq("battery 0xFF voltage", Double.NaN, m.shown("bv"));
+        eq("battery 0xFF current", Double.NaN, m.shown("ba"));
+        eq("battery 0xFF temp", Double.NaN, m.shown("bt"));
+        eq("battery soc kept", 55, m.shown("bs"));
+        eq("battery soh kept", 93, m.shown("bh"));
+        eq("battery capacity kept", 90, m.shown("bc"));
+        m.frame(Obd.VOLT, b("36 B0"), t); // 14000 × 0.001 = 14.0 V
+        near("battery 0142 fallback", 14.0, m.shown("bv"), 1e-9);
+
+        // 표준 0133 대기압과 010B MAP로 부스트 계산, 0110 MAF
+        m.frame(Obd.BARO_STD, b("64"), t); // 100 kPa = 1000 hPa
+        eq("baro 0133", 1000, m.shown("baro"));
+        m.frame(Obd.MAP, b("65"), t);      // 101 kPa = 1010 hPa
+        near("boost 010B - 0133", .01, m.shown("boost"), 1e-9);
+        m.frame(Obd.MAF, b("01 2C"), t);   // 300 × 0.01 = 3.0 g/s
+        near("maf 0110", 3.0, m.shown("maf"), 1e-9);
+
+        // format 3 저장 파일의 손대지 않은 대기압 기본 출처는 0133으로 옮기고, 고친 항목은 둔다.
+        Model om = new Model();
+        Properties op = roundTrip(om.save());
+        op.setProperty("format", "3");
+        op.setProperty("c.baro", "obd:22ED01|9|0|13.72549|0.0|1|0,7,6,5|0");
+        Model or = new Model();
+        or.load(op);
+        is("format 4 baro default", "obd:0133", or.cfg.get("baro").src);
+        Properties op2 = roundTrip(om.save());
+        op2.setProperty("format", "3");
+        op2.setProperty("c.baro", "obd:22ED01|9|0|14.0|0.0|1|0,7,6,5|0");
+        Model or2 = new Model();
+        or2.load(op2);
+        is("format 4 keeps edited baro", "obd:22ED01", or2.cfg.get("baro").src);
+
+        Model tm = new Model();
+        tm.frame(Obd.TPMS_REQ, new byte[20], t);
+        eq("tpms zero psi", Double.NaN, tm.shown("tp0"));
+        eq("tpms zero temp", Double.NaN, tm.shown("tt0"));
+
+        Model dm = new Model();
+        byte[] dpf = new byte[40];
+        dpf[20] = 78;
+        dpf[31] = 22;
+        dpf[32] = 100;
+        dm.frame(Obd.DPF, dpf, t);
+        eq("dpf negative dp clamped", 0, dm.shown("dp"));
+        eq("dpf regen on", 1, dm.shown("regen"));
+        dm.tick(t + 4000);
+        eq("dpf regen kept 4s", 1, dm.shown("regen"));
+
+        Model fm = new Model();
+        long ft = 1000;
+        fm.frame(0x8610, avn(60, true), ft);
+        byte[] fu = new byte[5];
+        fu[4] = 72;
+        fm.frame(Obd.FUEL, fu, ft);
+        eq("fuel first 36L", 36, fm.shown("left"));
+        fu[4] = 40;
+        fm.frame(Obd.FUEL, fu, ft + 60000);
+        eq("fuel moving slew", 34, fm.shown("left"));
+        fm.frame(0x8610, avn(0, true), ft + 120000);
+        fu[4] = 100;
+        fm.frame(Obd.FUEL, fu, ft + 120000);
+        eq("fuel stopped jumps", 50, fm.shown("left"));
+        fm.tick(ft + 120000 + 65000);
+        eq("fuel kept 65s", 50, fm.shown("left"));
+        fm.tick(ft + 120000 + 76000);
+        eq("fuel stale after 75s", Double.NaN, fm.shown("left"));
+    }
+
+    public static void main(String[] a) {
+        drive();
+        formulas();
+        trip();
+        regen();
+        odometer();
+        settings();
+        realCar();
+        upgrade();
+        obd();
+        elm();
+        maint();
+        text();
+        stage1();
+        System.out.println(n + " checks, " + bad + " failed");
+        if (bad > 0) System.exit(1);
+    }
+}

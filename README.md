@@ -4,7 +4,7 @@
 
 - 순정 `upgrade.lgk` (TERJ / AES-128-CTR 컨테이너)의 검증 구조를 분석하고, **SYST 파티션만 최소 수정**한 개조 ROM을 빌드합니다.
 - SD 카드 부팅 훅으로 ADB 스위치와 대시보드 앱 자동 설치/실행을 제어합니다.
-- **대시보드 앱은 별도로 추가됩니다.** (이 저장소에는 현재 ROM 빌드/검증 도구와 문서만 포함)
+- **대시보드 앱 소스·릴리스·문서는 [`apps/`](apps/)에 있습니다.** ROM/부팅 훅(`rom/`)과 앱(`apps/`)을 분리했습니다.
 
 > ⚠️ Kia / Hyundai / LGE와 무관한 비공식 개인 프로젝트입니다.  
 > 이 저장소에는 순정 펌웨어(`upgrade.lgk`), `.ver`, 지도 데이터, 추출된 순정 바이너리, 서명 키, 차량 로그가 **포함되지 않습니다.**
@@ -26,7 +26,12 @@
 ├─ LICENSE                   MIT (개인 작성 코드/문서)
 ├─ NOTICE.md                 참고 프로젝트 및 고지
 ├─ SHA256SUMS / VALIDATION.json
-├─ apps/                     대시보드 앱 (추후 추가)
+├─ apps/                     대시보드 앱 소스 · 릴리스 APK · 앱 문서
+│  ├─ README.md              앱 개요 · 기능 · 폴링 타임테이블 · 빌드/설치
+│  ├─ dashboard.apk          릴리스 APK (v2.0, versionCode 11)
+│  ├─ app/                   Android 앱 소스 (src, test, res, assets, pc/fake, build.ps1)
+│  ├─ docs/                  CHANGELOG.md (변경 기록·OBD 요청표), VEHICLE_TEST.md (실차 로그 검증)
+│  └─ sd-card/               앱 로그 SD 복사용 stinger_log.sh, LOG_COPY
 ├─ rom/                      ROM 빌드 · SD 부팅 훅 · 검증 도구
 │  ├─ README.md
 │  └─ build/
@@ -63,10 +68,20 @@
 - **훅 v2**: SD의 `dashboard.apk` MD5를 비교해 미설치/변경 시에만 `pm install -r`, 이후 앱 실행.
 - 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/ADB.md`](docs/ADB.md).
 
-### 3. 현재 검증 상태
+### 3. 대시보드 앱 (apps/)
+- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v2.0(versionCode 11) 릴리스 APK 포함.
+- 블루투스 ELM327(classic SPP)과 USB OBDLink EX(FTDI, Android 4.2.2 사용자 공간 USB-시리얼 드라이버)를 직접 읽습니다.
+  - USB 권한 창이 없는 이 내비에서 루트 부팅 훅의 `UsbGrant`가 LGE `IUsbManager.getDeviceList(Bundle)`로 권한을 부여합니다.
+- 표시 값 39개: RPM·속도·기어/락업·부스트(`010B` MAP − `0133` 대기압)·MAF(`0110`)·냉각수·미션오일·소모량/연비·DPF 잔량/온도/차압/재생 추정·TPMS 4바퀴·배터리·외기온 등.
+- 주행/신호 로그 기록과 SD 자동 복사, 스팅어 엠블럼 플로팅 진입점 포함.
+- 자세한 기능·요청 타임테이블·빌드/설치·실차 검증은 [`apps/README.md`](apps/README.md), [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md).
+
+### 4. 현재 검증 상태
 - ROM V1: PC 왕복 복호화/재언팩 검증 완료, **실차 플래시 및 부팅 성공**  
   (차량 `/system/bin/changebootpart.sh` 해시가 빌드본과 일치 확인)
 - SD 훅 v1/v2로 ADB 연결, `dashboard.apk` 설치·실행 확인
+- 앱 v2.0: USB OBDLink EX 권한·연결·장시간 주행 로그 검증(`apps/docs/VEHICLE_TEST.md`)
+- ROM과 앱의 경계: ROM은 `rom/`(SYST 부팅 스크립트·검증 도구), 앱은 `apps/`(APK 소스·릴리스·앱 문서)
 - 상세 수치: [`VALIDATION.json`](VALIDATION.json), [`rom/build/MANIFEST_V1.json`](rom/build/MANIFEST_V1.json)
 
 ## 호환성
@@ -81,7 +96,7 @@
 
 1. 순정 `upgrade.lgk` / `.ver` 백업
 2. `rom/build/build_rom_v1.py`로 개조 ROM 빌드 및 PC 검증
-3. SD 카드(루트)에 빌드한 `upgrade.lgk`, `Stinger_Navigation.ver`, `stinger_hook.sh`, `dashboard.apk` 배치
+3. SD 카드(루트)에 빌드한 `upgrade.lgk`, `Stinger_Navigation.ver`, `stinger_hook.sh`, [`apps/dashboard.apk`](apps/dashboard.apk) 배치
 4. 차량 업데이트 메뉴에서 업데이트 실행 (동일 버전 경고 시 재설치 허용)
 5. 부팅 후 SD 훅이 앱 설치/실행 및 ADB 스위치 처리
 
@@ -99,6 +114,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\rom\build\Build-Rom.ps1 `
 - 빌드/검증 절차: [`docs/BUILD.md`](docs/BUILD.md), [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md)
 - 정적 분석 보고서: [`docs/RESEARCH.md`](docs/RESEARCH.md)
 - 빌드 스크립트: [`rom/build/`](rom/build/)
+
+**대시보드 앱 빌드:** JDK 21과 `android-tools/`를 저장소 루트에 준비한 뒤
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\apps\app\build.ps1` → `apps/dashboard.apk` 생성.
+자세한 내용은 [`apps/README.md`](apps/README.md).
 
 ## 안전 및 면책
 

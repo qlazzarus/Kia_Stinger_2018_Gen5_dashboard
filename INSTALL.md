@@ -3,8 +3,9 @@
 대상: 2018 Kia Stinger (CK) 표준형 5세대 내비 (`LGE koecn`, TCC893X, Android 4.2.2)
 펌웨어 기준: `CK.KOR.SOP.061.250114.STD_M`
 
-> 이 저장소에는 펌웨어/지도/APK 바이너리가 포함되지 않습니다. 사용자가 정식 경로로 받은
-> 순정 업데이트 패키지로 직접 ROM을 빌드해야 합니다. 빌드는 [`docs/BUILD.md`](docs/BUILD.md) 참고.
+> 이 저장소에는 순정 펌웨어/지도 데이터는 포함되지 않습니다. 사용자가 정식 경로로 받은 순정 업데이트 패키지로
+> 직접 ROM을 빌드해야 합니다(빌드는 [`docs/BUILD.md`](docs/BUILD.md) 참고).
+> 대시보드 앱은 [`apps/`](apps/)에 소스·릴리스 APK(`apps/dashboard.apk`)·문서가 분리되어 있습니다.
 
 **ROM 빌드 (Windows, 일반 사용자):** PowerShell 5.1만 있으면 됩니다. 순정 `upgrade.lgk`와
 `Stinger_Navigation.ver`를 준비한 뒤:
@@ -22,7 +23,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\rom\build\Build-Rom.ps1 `
 - 순정 `upgrade.lgk`, `Stinger_Navigation.ver` 원본 (복구용, 최소 2곳에 보관)
 - 개조 ROM: `upgrade.lgk`, `Stinger_Navigation.ver`
 - SD 부팅 훅: `stinger_hook.sh` (V2 권장)
-- 대시보드 앱: `dashboard.apk` (앱 배포 시)
+- 대시보드 앱: [`apps/dashboard.apk`](apps/dashboard.apk) (v2.0, 직접 빌드하려면 [`apps/README.md`](apps/README.md))
 - 상시 꽂혀 있는 차량용 SD 카드 (지도 데이터 포함)
 
 ## 2. SD 카드 레이아웃 (실차 확인됨)
@@ -35,7 +36,8 @@ SD 카드 루트 (= /storage/sdcard1)
 ├─ upgrade.lgk               ← 빌드한 개조 ROM으로 교체
 ├─ Stinger_Navigation.ver    ← 빌드 시 갱신된 .ver로 교체
 ├─ stinger_hook.sh           ← SD 부팅 훅 (V2 권장)
-├─ dashboard.apk             ← 대시보드 앱 (훅 V2가 자동 설치/실행)
+├─ dashboard.apk             ← 대시보드 앱 (apps/dashboard.apk, 훅 V2가 자동 설치/실행)
+├─ stinger_log.sh / LOG_COPY ← (선택) 앱 로그 SD 자동 복사 — apps/sd-card/ 참고
 ├─ ADB_ON                    ← 개발용 ADB를 켤 때만 만드는 빈 파일 (평소 없음)
 ├─ BIN/ DATA/ vr2_6/ swversion/   ← 순정 지도 데이터 (손대지 않음)
 └─ HKMC_Navi_LCN.apk
@@ -75,6 +77,8 @@ SD 카드 루트 (= /storage/sdcard1)
   MD5 저장). 이후 매 부팅 `com.stinger.dashboard/.MainActivity`를 실행합니다.
   **같은 APK면 매 부팅 재설치하지 않습니다.**
 - 로그: `/data/local/stinger/hook.log`
+- USB OBD를 쓸 때는 `ADB_ON`을 빼고 부팅해 host 모드로 두고, OBDLink EX를 CarPlay 동글 없이 직결합니다.
+  앱의 OBD·USB·로그 설명은 [`apps/README.md`](apps/README.md), [`apps/docs/CHANGELOG.md`](apps/docs/CHANGELOG.md) 참고.
 
 플래그(`ADB_ON`) 변경은 SD에서 파일을 만들거나 지운 뒤 **재부팅**해야 적용됩니다.
 

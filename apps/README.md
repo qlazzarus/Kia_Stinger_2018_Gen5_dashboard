@@ -1,8 +1,129 @@
-# apps/
+# 대시보드 앱 (apps/)
 
-대시보드 앱(`com.stinger.dashboard`) 소스와 릴리스는 추후 이 폴더에 별도로 추가됩니다.
+2018 Kia Stinger 표준형 5세대 내비게이션(`LGE koecn`, TCC893X, Android 4.2.2 / API 17)용
+대시보드 앱입니다. **ROM/부팅 훅은 [`../rom/`](../rom/)에, 앱은 이 폴더에** 분리되어 있습니다.
 
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
-- 대상: Android 4.2.2 (API 17), v1(JAR) 서명 포함
-- 서명 키(`*.keystore`, `password.txt`)와 차량 로그는 커밋하지 않습니다.
+- 현재 릴리스: **v2.0 (versionCode 11)** — [`dashboard.apk`](dashboard.apk)
+- APK SHA-256: `DA4347591FFDA270EA48C01E20B34EBC023CD41A242C87F0ABAEABF9913689D2`
+- CoreTest: **448 checks, 0 failed** (PC 계산 시험)
+
+## 구성
+
+```
+apps/
+├─ README.md                  이 문서
+├─ dashboard.apk              빌드된 릴리스 APK (v2.0, versionCode 11)
+├─ app/                       Android 앱 소스 (Android SDK 프로젝트)
+│  ├─ AndroidManifest.xml
+│  ├─ build.ps1               CoreTest + APK 빌드/서명 (Windows PowerShell)
+│  ├─ pctest.ps1              PC 화면 시험 (선택, android-tools/head-unit-fonts 필요)
+│  ├─ src/                    앱 소스 (Java)
+│  │  └─ com/stinger/dashboard/
+│  │     ├─ core/             Android 비의존 계산 로직 (Items, Model, Obd, Poll, Elm 등)
+│  │     └─ *.java            화면·서비스·OBD/USB 연결·기록
+│  ├─ test/CoreTest.java      PC 계산 시험 (448 checks)
+│  ├─ res/ assets/            리소스, 스팅어 엠블럼, MIT 고지
+│  ├─ pc/ fake/               pctest용 Android 스텁과 가짜 Micom
+│  └─ (out/, signing/)        빌드 산출물·서명 키 — 저장소에 포함하지 않음
+├─ docs/
+│  ├─ CHANGELOG.md            기능·변경 기록, OBD 요청표, 제약 (상세)
+│  └─ VEHICLE_TEST.md         실차 로그 검증 결과와 남은 과제
+└─ sd-card/
+   ├─ stinger_log.sh          앱 로그를 SD카드로 자동 복사 (선택)
+   ├─ LOG_COPY                빈 파일 — 있을 때만 로그 복사
+   └─ README.md               SD카드 로그 복사 설정
+```
+
+SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2.sh`](../rom/build/stinger_hook_v2.sh)에
+있습니다. 부팅 시 `dashboard.apk` MD5를 비교해 바뀐 경우에만 `pm install -r` 후 앱을 실행합니다.
+
+## 기능 요약
+
+- 화면(800×480): **주행, DPF, 에코, 타이어·배터리, 정비, 신호 확인/연결**
+- OBD-II 어댑터 직접 읽기(읽기 전용 서비스 `01`/`22`만 전송):
+  - 블루투스 클래식 SPP ELM327 (예: Vgate iCar Pro 2S `Android-Vlink`, PIN 자동 입력 1234→0000)
+  - USB OBDLink EX/FTDI — Android 4.2.2용 사용자 공간 USB-시리얼 드라이버(FTDI, CH340/341, CP210x, PL2303, CDC ACM)
+- 표시 값 39개(CSV 47열):
+  - 회전수, 속도, 기어 단수, 변속 레버, 락업 클러치, 냉각수, 미션오일
+  - 부스트 = 표준 `010B` MAP − `0133` 대기압 (bar), 공기량 MAF `0110` (g/s), 순간 소모량, 총소모량, 시동 후 연비, 주행거리, 주행시간
+  - DPF 잔량, 재생 여부(DPF 온도 ≥550°C 추정), 재생 후 주행, DPF 온도, DPF 차압, 흡기 온도
+  - TPMS 4바퀴 공기압·온도, 배터리 전압(`0142` 대체)·잔량·수명·용량, 대기압, 외기온
+- 내비 기본 통신(`0x8610` 등)으로는 속도·시동/엔진 상태·누적거리·주행가능거리·변속 레버·외기온·계기판 평균연비만
+  받을 수 있고, 엔진 CAN(`0x88xx`)은 오지 않습니다. 그래서 RPM·냉각수·부스트·DPF·TPMS 등은 OBD 어댑터가 필요합니다.
+- 주행 기록 CSV(2초마다, 시동 끄면 저장), 신호 원본 로그, SD카드 자동 로그 복사(`sd-card/`)
+- 2단계 플로팅 진입점: 대시보드가 앞에 없을 때 DPF 값이 없으면 스팅어 엠블럼 아이콘, 값이 들어오면 DPF 미니 창
+- USB 권한 도우미 `UsbGrant`(루트 부팅 훅이 실행) — 이 내비에 USB 권한 창이 없어 LGE `IUsbManager.getDeviceList(Bundle)`로
+  OBDLink EX 권한을 앱 UID에 부여
+
+### 요청 폴링 타임테이블 (v2.0, 부스트 항목 켜짐 기준)
+
+- **빠른 순환(매 바퀴, 실제 약 0.6~0.9초)**: `010C` RPM, `010B` MAP(부스트), `0110` MAF, `015E` 연료소모율,
+  `22E0F1` DPF 차압·온도·흡기온·재생 추정
+  - DPF 온도와 차압은 같은 `22E0F1` 응답에 있어 함께 갱신됩니다(차압을 빠르게 하면 온도도 같이 빠름).
+- **느린 요청(빠른 한 바퀴마다 하나)**:
+  - `2201A0` 미션오일·기어·락업 — 3초
+  - `0105` 냉각수 — 10초
+  - `22C00B` TPMS — 30초
+  - `22ED27` 배터리 잔량·수명·용량 — 30초
+  - `0142` 제어기 전압 — 30초
+  - `22ED94` DPF 잔량 — 60초
+  - `0133` 대기압(기본), `22ED01` 대기압(대체) — 60초
+  - `22B002` 연료 잔량 — 60초 (주행 중 중앙값·변화 제한 필터)
+  - `22ED03` 재생 후 주행·재생 정보 — 2분
+- 연결 때 1회: `0100/0120/0140/0160` 지원 PID 비트맵, `22ECD0`·`22E003`·`22E021` 원문 확인
+  (이 2018 차량에서는 세 DID 모두 `REFUSED 31`).
+- 상세 표와 변경 기록은 [`docs/CHANGELOG.md`](docs/CHANGELOG.md), 실차 검증은 [`docs/VEHICLE_TEST.md`](docs/VEHICLE_TEST.md) 참고.
+
+## 빌드
+
+필요 환경:
+
+- Windows + PowerShell 5.1 이상
+- JDK 21 (`C:\Program Files\Microsoft\jdk-21.0.13.103-hotspot` — `apps/app/build.ps1` 상단 `$jdk` 경로)
+- `android-tools/`를 저장소 루트에 준비:
+  - `android-tools/android-4.2.2/android.jar`
+  - `android-tools/android-14/` (aapt2, zipalign, lib/d8.jar, lib/apksigner.jar)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\apps\app\build.ps1
+```
+
+- `apps/app/build.ps1`은 CoreTest 실행 → 컴파일/d8 → aapt2 link → zipalign → apksigner(v1 JAR 서명) 순서로 진행합니다.
+- 서명 키 `apps/app/signing/dashboard.keystore`, `password.txt`가 없으면 처음 한 번 자동 생성합니다.
+  **서명 키와 비밀번호는 저장소에 커밋하지 않습니다.** (`.gitignore` 처리)
+- 결과: `apps/app/out/dashboard.apk` 및 `apps/dashboard.apk` (스크립트가 상위 `apps/`로 복사)
+- 빌드마다 `build.ps1`의 `$code`(versionCode)와 `$name`(versionName)을 올리며, 기존 앱 위에 덮어 설치하려면
+  같은 서명 키를 계속 써야 합니다.
+
+PC 화면 시험(선택): `powershell -ExecutionPolicy Bypass -File .\apps\app\pctest.ps1`
+(`android-tools/head-unit-fonts` 필요, 현재 빌드 검증은 CoreTest만 수행)
+
+## 설치
+
+1. SD카드 루트에 [`dashboard.apk`](dashboard.apk)를 복사 (또는 직접 빌드한 APK)
+2. SD카드 루트에 [`stinger_hook.sh`](../rom/build/stinger_hook_v2.sh) (V2)를 둠
+3. SD카드를 꽂고 내비 부팅 → 훅이 MD5 비교 후 필요할 때만 `pm install -r` 실행, 매 부팅 `MainActivity` 시작
+4. 앱 로그·주행 기록을 SD로 자동 복사하려면 [`sd-card/`](sd-card/)의 `stinger_log.sh`, `LOG_COPY`도 SD카드 루트에 둠
+
+ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치할 수 있습니다. 자세한 절차는 루트 [`../INSTALL.md`](../INSTALL.md).
+
+## 하드웨어 / 제약
+
+- 블루투스: 클래식 SPP ELM327 (BLE 전용 어댑터 불가). 이 내비는 PIN 입력창이 없어 앱이 `PAIRING_REQUEST`에서
+  `setPin("1234")`(다음 재시도 `0000`)을 자동 입력합니다. CarPlay/Android Auto 연결 중이면 LGE 펌웨어가 페어링을 취소합니다.
+- USB: OBDLink EX(FTDI) 확인됨. `ADB_ON` 파일이 있으면 USB device 모드라 host OBD를 쓸 수 없으므로 `ADB_ON`을 빼고 부팅해야 합니다.
+  CarPlay 동글과 같은 USB 포트를 동시에 쓸 수 없습니다.
+- 같은 OBD 버스에 다른 진단기(폰 앱 등)가 동시에 요청하면 응답이 섞여 멀티프레임 값이 깨질 수 있습니다. 어댑터 하나만 사용하세요.
+- DPF 재생 판정은 `22E0F1` DPF 온도 ≥550°C 추정입니다(실제 재생 플래그 DID 미확인).
+- `22E003`(목표/실제 부스트 업스트림), `22E021`(터보 게이지·VGT/웨이스트게이트 듀티)은 OBDb/Kia-Stinger 정의상
+  후보이나 이 2018 차량에서는 `REFUSED 31`로 확인되어 값에 쓰지 않습니다.
+- 차량 로그·서명 키·순정 펌웨어/지도 데이터는 저장소에 포함하지 않습니다.
+
+## 참고 / 라이선스
+
+- 이 저장소의 개인 작성 코드와 문서는 루트 [`../LICENSE`](../LICENSE) (MIT)를 따릅니다.
+- i30 PD Dashboard / Veloster N Dashboard (MIT)의 신호 환산식·아이디어를 참고했으며, 고지는
+  [`app/assets/NOTICE.txt`](app/assets/NOTICE.txt)와 루트 [`../NOTICE.md`](../NOTICE.md)에 있습니다.
+- Stinger 2.2 디젤 UDS/DID 정의 일부는 **OBDb/Kia-Stinger** (CC BY-SA 4.0, https://github.com/OBDb/Kia-Stinger)를 참고했습니다.

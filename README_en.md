@@ -6,7 +6,7 @@ Personal project for a 2018 Kia Stinger (CK) Standard 5th-generation head unit
 - Analyzes the stock `upgrade.lgk` (TERJ / AES-128-CTR container) verification pipeline.
 - Builds a **SYST-only** modified ROM (single `/system/bin/changebootpart.sh` replacement)
   plus SD-card boot hooks for an ADB switch and dashboard app auto-install/launch.
-- The dashboard app will be added separately.
+- **Dashboard app source, release APK and docs live in [`apps/`](apps/)**, separate from the ROM tooling in `rom/`.
 
 > ⚠️ Unofficial personal project, not affiliated with Kia / Hyundai / LGE.
 > This repository does **not** include stock firmware (`upgrade.lgk`), `.ver` manifests,
@@ -25,7 +25,7 @@ Personal project for a 2018 Kia Stinger (CK) Standard 5th-generation head unit
 ```
 README.md / README_en.md / INSTALL.md
 LICENSE / NOTICE.md / SHA256SUMS / VALIDATION.json
-apps/     dashboard app (to be added)
+apps/     dashboard app source, release APK, app docs (README, CHANGELOG, VEHICLE_TEST, sd-card)
 rom/      ROM build scripts, SD boot hooks, verification tools
 docs/     build, ADB, limitations, research, plan, status, images
 ```
@@ -43,8 +43,13 @@ docs/     build, ADB, limitations, research, plan, status, images
 - **SD hook**: `ADB_ON` present → USB device ADB (`usb_device`, `mtp,adb`);
   absent → stock host/CarPlay restore. Hook v2 also installs/updates `dashboard.apk`
   from SD only when missing/changed (MD5 check) and launches it each boot.
+- **Dashboard app (`apps/`)**: `com.stinger.dashboard` v2.0 (versionCode 11). Reads OBD-II via
+  Bluetooth ELM327 (classic SPP) or USB OBDLink EX (FTDI user-space USB serial on Android 4.2.2).
+  RSS/temperature/turbo/DPF/TPMS/battery values, drive CSV + signal logs, SD log copy, floating
+  Stinger emblem launcher, USB permission helper (`UsbGrant`). See [`apps/README.md`](apps/README.md).
 - **Status**: ROM V1 verified on PC and booted on the test vehicle; SD hook v1/v2 and ADB
-  install verified. See [`VALIDATION.json`](VALIDATION.json).
+  install verified; app v2.0 USB OBDLink EX verified in long drive logs
+  (`apps/docs/VEHICLE_TEST.md`). See [`VALIDATION.json`](VALIDATION.json).
 
 ## Install / build
 
@@ -62,6 +67,10 @@ and reproduces the tested V1 ROM byte-for-byte (`SHA-256 384770f5...72347`) with
 - [`docs/BUILD.md`](docs/BUILD.md) — ROM format, build and verification.
 - [`docs/ADB.md`](docs/ADB.md) — ADB switch, USB driver notes.
 - [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) — limitations and disclaimer.
+
+**Dashboard app build (Windows):** JDK 21 and `android-tools/` at the repo root, then
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\apps\app\build.ps1` → `apps/dashboard.apk`.
+See [`apps/README.md`](apps/README.md) for features, polling timetable, install steps and constraints.
 
 ## Credits
 

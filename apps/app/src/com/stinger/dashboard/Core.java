@@ -1,0 +1,250 @@
+package com.stinger.dashboard;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
+import android.util.Log;
+import android.util.SparseArray;
+import android.util.SparseIntArray;
+
+import com.stinger.dashboard.core.Cfg;
+import com.stinger.dashboard.core.Elm;
+import com.stinger.dashboard.core.Item;
+import com.stinger.dashboard.core.Items;
+import com.stinger.dashboard.core.Model;
+import com.stinger.dashboard.core.Obd;
+import com.stinger.dashboard.core.Src;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashSet;
+import java.util.Properties;
+import java.util.Set;
+
+/** 앱 전체에 하나. 신호를 받아 계산하고 저장하는 일을 모두 주 스레드에서 이어 준다. */
+final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
+    private static final long TICK_MS = 250, ENGINE_WAIT_MS = 15000;
+    private static Core one;
+
+    final Model model = new Model();
+    final Handler main = new Handler(Looper.getMainLooper());
+    final Recorder rec;
+    final DriveLog drive;
+    final CanLink link;
+    final ObdLink obd;
+    private final Store store;
+    private final SparseIntArray canOf = new SparseIntArray();
+    private final SparseArray<long[]> seen = new SparseArray<long[]>();
+    private long monthAt = -1, engineAt = -1;
+    private boolean engineSignal;
+
+    static Core get(Context c) {
+        if (one == null) one = new Core(c.getApplicationContext());
+        return one;
+    }
+
+    private Core(Context c) {
+        HandlerThread t = new HandlerThread("io", Process.THREAD_PRIORITY_BACKGROUND);
+        t.start();
+        Handler io = new Handler(t.getLooper());
+        rec = new Recorder(c, io, main);
+        quietCrash();
+        store = new Store(c.getFilesDir(), io, main, this);
+        model.now = SystemClock.elapsedRealtime();
+        model.load(store.load());
+        drive = new DriveLog(c, model, Recorder.folder(c, "drive"), io);
+        for (int[] a : Items.LG) canOf.put(a[0], a[1]);
+        link = new CanLink(main, this);
+        link.start();
+        obd = new ObdLink(c, main, this);
+        obd.start();
+        main.post(tick);
+        // 내비가 전원을 끄기 직전에 알린다. 아직 저장하지 않은 기록을 바로 저장한다
+        IntentFilter off = new IntentFilter("com.lge.ivi.action.PREPARE_SYSTEM_OFF");
+        off.addAction(Intent.ACTION_SHUTDOWN);
+        c.registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context x, Intent i) {
+                drive.save();
+                saveNow();
+            }
+        }, off);
+    }
+
+    /** 오류가 나도 내비 화면에 "중지되었습니다" 창을 띄우지 않는다. 내용은 기록에 남기고, 서비스는 시스템이 다시 켠다. */
+    private void quietCrash() {
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread t, Throwable e) {
+                Log.e("StingerDash", "crash", e);
+                rec.crash(e);
+                Process.killProcess(Process.myPid());
+                System.exit(10);
+            }
+        });
+    }
+
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            main.postDelayed(this, TICK_MS);
+            long now = SystemClock.elapsedRealtime();
+            if (monthAt < 0 || now - monthAt > 60000) {
+                monthAt = now;
+                Calendar c = Calendar.getInstance();
+                int y = c.get(Calendar.YEAR);
+                model.month = y < 2026 || y > 2050 ? 0 : y * 12 + c.get(Calendar.MONTH);
+            }
+            model.tick(now);
+            obd.sync(model.s.obdMac, model.s.obdUsb, ignition(), wantObd());
+            if (model.engine() != 1) engineAt = -1;
+            else if (engineAt < 0) engineAt = now;
+            rec.events(model.events);
+            rec.tick(now);
+            drive.tick(now);
+            if (model.save) saveNow();
+        }
+    };
+
+    void saveNow() {
+        model.save = false;
+        store.save(model.save());
+    }
+
+    void rebooted() {
+        model.rebooted();
+        drive.cut();
+    }
+
+    /** 부팅 방송을 받거나 대시보드를 열면 저장 파일이 더 새로운지 본다. */
+    void recheck() {
+        store.check();
+    }
+
+    @Override public void onNewer(Properties p) {
+        model.load(p);
+        rebooted();
+        rec.line(SystemClock.elapsedRealtime(), "state reloaded");
+    }
+
+    @Override public void onLink(boolean up) {
+        rec.linked(SystemClock.elapsedRealtime(), up);
+    }
+
+    @Override public void onMessage(int lg, byte[] d, long t) {
+        rec.message(lg, d, t);
+        long[] s = seen.get(lg);
+        if (s == null) seen.put(lg, s = new long[1]);
+        s[0] = t;
+        if (lg >= 0x8800) engineSignal = true;
+        int can = canOf.get(lg, -1);
+        if (can < 0) return;
+        // 0x88xx는 앞의 2바이트가 신호 번호이고 뒤가 데이터다
+        if (lg >= 0x8800 && d.length > 8) {
+            byte[] x = new byte[d.length - 2];
+            System.arraycopy(d, 2, x, 0, x.length);
+            d = x;
+        }
+        model.frame(can, d, t);
+    }
+
+    @Override public void onLast(int lg, byte[] d, long t) {
+        int can = canOf.get(lg, -1);
+        if (can < 0 || model.frame(can) != null && model.frame(can).t > t - 1000) return;
+        rec.last(lg, d, t);
+        model.frame(can, d, t);
+    }
+
+    // ---- OBD 어댑터
+
+    @Override public void onObd(Obd.Req r, int state, byte[] d, long t) {
+        if (state == Elm.OK && d != null) model.frame(r.key, d, t);
+    }
+
+    @Override public void onObdLine(String s) {
+        rec.line(SystemClock.elapsedRealtime(), s);
+    }
+
+    /** 이번 시동에서 시동이 켜져 있는지. 0x8610 b2의 0x02 비트다. 상태 신호가 없으면 연결하지 않는다. */
+    private boolean ignition() {
+        Model.Frame f = model.frame(Items.AVN);
+        return f != null && f.d.length > 2 && model.now - f.t <= Model.FAST_MS && (f.d[2] & 2) != 0;
+    }
+
+    /** 켜 둔 항목이 쓸 수 있는 OBD 요청 번호들. 고른 출처가 CAN이어도 OBD 대체 출처를 받아 둔다. */
+    private Set<Integer> wantObd() {
+        Set<Integer> keys = new HashSet<Integer>();
+        for (Item i : Items.ALL.values()) {
+            Cfg c = model.cfg.get(i.id);
+            if (c == null || Cfg.OFF.equals(c.src)) continue;
+            for (Src q : i.src) {
+                if (q.type == Src.OBD || q.type == Src.FIXED && Obd.has(q.can)) keys.add(q.can);
+            }
+        }
+        return keys;
+    }
+
+    // ---- 연결 상태 화면
+
+    /** 최근 5초 안에 온 메시지 종류의 수. */
+    int arriving() {
+        long now = SystemClock.elapsedRealtime();
+        int n = 0;
+        for (int i = 0; i < seen.size(); i++) if (now - seen.valueAt(i)[0] <= 5000) n++;
+        return n;
+    }
+
+    boolean everReceived() {
+        return seen.size() > 0;
+    }
+
+    /** 화면 값에 쓰는데 최근 5초 동안 오지 않은 신호. */
+    ArrayList<Integer> missing() {
+        long now = SystemClock.elapsedRealtime();
+        ArrayList<Integer> a = new ArrayList<Integer>();
+        for (int[] m : Items.LG) {
+            Model.Frame f = model.frame(m[1]);
+            // 바뀔 때만 오는 신호는 아직 안 왔어도 빠진 것이 아니다
+            if (Items.onChange(m[1]) && alive()) continue;
+            if ((f == null || now - f.t > 5000) && used(m[1])) a.add(m[1]);
+        }
+        return a;
+    }
+
+    /** 내비 제어기의 상태 신호가 오고 있는지. */
+    private boolean alive() {
+        Model.Frame f = model.frame(Items.AVN);
+        return f != null && SystemClock.elapsedRealtime() - f.t <= 5000;
+    }
+
+    /** 엔진이 도는데도 내비가 엔진 쪽 신호(0x88xx)도 OBD 값도 보내지 않는지. */
+    boolean noEngineSignal() {
+        if (!Double.isNaN(model.shown("rpm"))) return false;
+        return !engineSignal && engineAt >= 0 && SystemClock.elapsedRealtime() - engineAt >= ENGINE_WAIT_MS;
+    }
+
+    private boolean used(int can) {
+        for (Item i : Items.ALL.values()) {
+            Src q = i.find(model.cfg.get(i.id).src);
+            if (q != null && q.can == can) return true;
+        }
+        return false;
+    }
+
+    /** 오지 않는 차량 신호를 한 번씩 요청한다. 요청한 수를 돌려준다. */
+    int askMissing() {
+        long now = SystemClock.elapsedRealtime();
+        rec.full(now, 30000);
+        int n = 0;
+        for (int can : missing()) {
+            if (can >= 0x800) continue;   // 신호 번호가 없는 내비 메시지
+            if (!link.ask(can)) break;
+            rec.line(now, "ask " + Integer.toHexString(can));
+            n++;
+        }
+        return n;
+    }
+}
