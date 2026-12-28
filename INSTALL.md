@@ -6,6 +6,17 @@
 > 이 저장소에는 펌웨어/지도/APK 바이너리가 포함되지 않습니다. 사용자가 정식 경로로 받은
 > 순정 업데이트 패키지로 직접 ROM을 빌드해야 합니다. 빌드는 [`docs/BUILD.md`](docs/BUILD.md) 참고.
 
+**ROM 빌드 (Windows, 일반 사용자):** PowerShell 5.1만 있으면 됩니다. 순정 `upgrade.lgk`와
+`Stinger_Navigation.ver`를 준비한 뒤:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\rom\build\Build-Rom.ps1 `
+  -StockLgk "D:\stock\upgrade.lgk" -StockVer "D:\stock\Stinger_Navigation.ver" -OutDir ".\Stinger_SD_build"
+```
+
+`Stinger_SD_build\`에 `upgrade.lgk`, `Stinger_Navigation.ver`, `stinger_hook.sh`가 생성됩니다.
+순정 펌웨어 해시가 다르면 자동으로 중단됩니다.
+
 ## 1. 준비물 / 백업
 
 - 순정 `upgrade.lgk`, `Stinger_Navigation.ver` 원본 (복구용, 최소 2곳에 보관)

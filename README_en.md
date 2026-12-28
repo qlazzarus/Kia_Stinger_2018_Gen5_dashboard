@@ -48,6 +48,16 @@ docs/     build, ADB, limitations, research, plan, status, images
 
 ## Install / build
 
+**Build (Windows):** only PowerShell 5.1 and your own stock `upgrade.lgk` + `Stinger_Navigation.ver` are needed.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\rom\build\Build-Rom.ps1 `
+  -StockLgk "D:\stock\upgrade.lgk" -StockVer "D:\stock\Stinger_Navigation.ver" -OutDir ".\Stinger_SD_build"
+```
+
+The builder validates the stock firmware (size / SHA-256 / `.ver`), decrypts/hashes internally,
+and reproduces the tested V1 ROM byte-for-byte (`SHA-256 384770f5...72347`) with default settings.
+
 - [`INSTALL.md`](INSTALL.md) — SD card layout, update procedure, ADB flag, recovery.
 - [`docs/BUILD.md`](docs/BUILD.md) — ROM format, build and verification.
 - [`docs/ADB.md`](docs/ADB.md) — ADB switch, USB driver notes.

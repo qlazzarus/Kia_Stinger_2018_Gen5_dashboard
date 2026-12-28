@@ -7,8 +7,33 @@ ROM modification and SD boot-hook tooling for the 2018 Kia Stinger head unit
 > Build output (`upgrade.lgk`, `Stinger_Navigation.ver`) is generated locally from a
 > stock package and must not be committed.
 
+## Quick start (Windows, recommended)
+
+Only **Windows PowerShell 5.1** (built into Windows 10/11) and your own stock
+`upgrade.lgk` + `Stinger_Navigation.ver` are required. No Python, JDK, or external
+decryption tool is needed: the builder decrypts/verifies the stock container internally
+(AES-128-CTR, SHA-256, FNV-1a, CRC32).
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\rom\build\Build-Rom.ps1 `
+  -StockLgk "D:\stock\upgrade.lgk" `
+  -StockVer "D:\stock\Stinger_Navigation.ver" `
+  -OutDir ".\Stinger_SD_build"
+```
+
+Outputs: `upgrade.lgk`, `Stinger_Navigation.ver`, `stinger_hook.sh`, `BUILD_INFO.txt`.
+With the included `changebootpart.sh` / `stinger_hook_v2.sh`, this reproduces the tested
+V1 ROM byte-for-byte (`SHA-256 384770f5…72347`).
+
+- `-ChangeBootPart <path>` (optional; must be exactly 1412 bytes) and `-Hook <path>`
+  (copied as `stinger_hook.sh`) allow advanced customization.
+- The builder refuses non-matching stock firmware (size / SHA-256 / `.ver`) unless
+  `-Force` is given. Use only `CK.KOR.SOP.061.250114.STD_M`.
+
 ## Contents
 
+- `build/Build-Rom.ps1` + `build/RomBuilder.cs` — **self-contained Windows builder**
+  (PowerShell 5.1 + inline C#). Builds from stock `upgrade.lgk` + `.ver` only.
 - `build/changebootpart.sh` — modified `/system/bin/changebootpart.sh` (1412 B, same size
   as stock). Its only code change: at boot completion, in a background subshell, wait up
   to 30 s for `/storage/sdcard1/stinger_hook.sh` and run it via `/system/bin/sh`; if the
@@ -16,10 +41,10 @@ ROM modification and SD boot-hook tooling for the 2018 Kia Stinger head unit
 - `build/stinger_hook.sh` — SD hook v1 (ADB switch only).
 - `build/stinger_hook_v2.sh` — SD hook v2 (ADB switch + `dashboard.apk` auto
   install/update/launch; install success is confirmed from `pm install` output `Success`).
-- `build/build_rom_v1.py` — builds ROM V1 from a stock `upgrade.lgk` and decrypted
-  plaintext, patches SYST / TER FNV / `.ver`, and writes a manifest.
-- `build/FnvTool.java` — FNV-1a 32-bit helper used for TER hash slot verification.
-- `build/MANIFEST_V1.json` — checksums of the built V1 ROM (for reference; binary not included).
+- `build/build_rom_v1.py` — original Python build script (developer/legacy; needs local
+  paths, pre-decrypted plaintext and JDK for FNV). Prefer `Build-Rom.ps1` for general use.
+- `build/FnvTool.java` — FNV-1a 32-bit helper used by the Python build script.
+- `build/MANIFEST_V1.json` — checksums of the tested V1 ROM snapshot (binary not included).
 - [`../docs/BUILD.md`](../docs/BUILD.md) — ROM format, build and verification procedure.
 - [`../docs/BUILD_PLAN.md`](../docs/BUILD_PLAN.md) — build/verification/ADB/CarPlay plan.
 - [`../docs/RESEARCH.md`](../docs/RESEARCH.md) — full static analysis of the LGK

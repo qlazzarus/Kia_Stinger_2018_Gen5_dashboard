@@ -87,6 +87,15 @@
 
 ## 개발 · 빌드
 
+**일반 사용자(Windows):** PowerShell 5.1과 본인 순정 `upgrade.lgk` + `Stinger_Navigation.ver`만 있으면 됩니다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\rom\build\Build-Rom.ps1 `
+  -StockLgk "D:\stock\upgrade.lgk" -StockVer "D:\stock\Stinger_Navigation.ver" -OutDir ".\Stinger_SD_build"
+```
+
+- 입력 순정 펌웨어(크기/SHA-256/`.ver`)를 검증하고, 내부에서 복호화·해시 계산 후 개조 ROM을 생성합니다.
+- 기본 설정으로 테스트된 V1 ROM과 **바이트 단위 동일**하게 재현됩니다.
 - 빌드/검증 절차: [`docs/BUILD.md`](docs/BUILD.md), [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md)
 - 정적 분석 보고서: [`docs/RESEARCH.md`](docs/RESEARCH.md)
 - 빌드 스크립트: [`rom/build/`](rom/build/)

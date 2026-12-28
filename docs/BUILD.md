@@ -37,6 +37,30 @@ SYST 파티션만 수정:
 
 ## 3. 빌드
 
+### 3.1 일반 사용자용 (Windows PowerShell, 권장)
+
+필요한 것: **Windows PowerShell 5.1**(Windows 10/11 기본 내장), 본인 순정 `upgrade.lgk` + `Stinger_Navigation.ver`.
+Python/JDK/외부 복호화 도구는 필요 없습니다. 빌더가 내부에서 AES-128-CTR 복호화, SYST SHA-256,
+FNV-1a, CRC32를 직접 계산합니다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\rom\build\Build-Rom.ps1 `
+  -StockLgk "D:\stock\upgrade.lgk" `
+  -StockVer "D:\stock\Stinger_Navigation.ver" `
+  -OutDir ".\Stinger_SD_build"
+```
+
+- 입력 검증: 파일 크기(`1206704697`), SHA-256(`95ca9a38d29487596d9f5a6be8774d0d624e0ac6db5c7d86fb50557add027e50`),
+  `.ver` 1·2행이 순정 `CK.KOR.SOP.061.250114.STD_M`과 일치해야 진행. (다르면 오류, `-Force`로만 무시)
+- 출력: `upgrade.lgk`, `Stinger_Navigation.ver`, `stinger_hook.sh`(기본 v2), `BUILD_INFO.txt`
+- 기본 `changebootpart.sh`/`stinger_hook_v2.sh` 사용 시 **테스트된 V1 ROM과 바이트 단위 동일**
+  (`upgrade.lgk SHA-256 384770f518aa20e1a92a74a4914b33648eaa98a4e4a65df8c49cce57e5872347`)
+- 옵션: `-ChangeBootPart <path>`(정확히 1412 B), `-Hook <path>`(SD 훅), `-Force`
+- SD 훅 수정만으로 ADB/앱 설치/실행 로직을 바꿀 수 있으므로, 일반적으로는 ROM을 다시 빌드할
+  필요가 없습니다.
+
+### 3.2 개발자/레거시 Python 스크립트
+
 `rom/build/build_rom_v1.py`는 다음 입력을 사용합니다(로컬 환경 경로는 스크립트 상단에서 수정).
 
 - 순정 `upgrade.lgk`
