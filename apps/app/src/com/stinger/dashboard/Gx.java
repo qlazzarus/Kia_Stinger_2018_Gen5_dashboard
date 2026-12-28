@@ -10,7 +10,8 @@ import android.graphics.Typeface;
 final class Gx {
     static final int BG = 0xff0b0c0e, PANEL = 0xff15171a, LINE = 0xff2a2d32, INK = 0xfff4f2ee, DIM = 0xffa19f99, MUTE = 0xff6f6e6a,
         TRACK = 0xff2a2d32, FILL = 0xffd8d4cb, ACCENT = 0xffe23b36, WARN = 0xfff2b13c, VAC = 0xff6db3f2, TRIP = 0xff8fe3b4, LATE = 0xffff6b63,
-        CARD = 0xff1e2125, KEY = 0xff23262b, EDGE = 0xff474b52, SOFT = 0xffc4c1ba, DARK = 0xff15171a;
+        CARD = 0xff1e2125, KEY = 0xff23262b, EDGE = 0xff474b52, SOFT = 0xffc4c1ba, DARK = 0xff15171a,
+        TRAIL = 0xff365a7e;
     static final int LEFT = 0, CENTER = 1, RIGHT = 2;
     static final String NONE = "—";
 

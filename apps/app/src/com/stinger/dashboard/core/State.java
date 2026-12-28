@@ -28,6 +28,8 @@ public final class State {
     public int price = 1550;
     /** 주행 기록(CSV)을 남길지. */
     public boolean log = true;
+    /** 화면 강조 효과(UI 강화: RPM·부스트·DPF 막대와 숫자 색 강조). 기본은 꺼짐(가벼운 화면). */
+    public boolean uiFx;
 
     // 작은 창 위치
     public int naviX = 604, naviY = 350, cpX = 604, cpY = 396;
@@ -45,6 +47,7 @@ public final class State {
         p.setProperty("regenEnd", "" + regenEnd);
         p.setProperty("price", "" + price);
         p.setProperty("log", "" + log);
+        p.setProperty("uifx", "" + uiFx);
         p.setProperty("window", naviX + "|" + naviY + "|" + cpX + "|" + cpY);
         p.setProperty("obd", obdMac == null ? "" : obdMac);
         p.setProperty("obdusb", obdUsb == null ? "" : obdUsb);
@@ -111,6 +114,7 @@ public final class State {
             // 처음 값으로 둔다
         }
         s.log = !"false".equals(p.getProperty("log"));
+        s.uiFx = "true".equals(p.getProperty("uifx"));
         try {
             String[] a = part(p, "window", 4);
             int[] v = new int[4];

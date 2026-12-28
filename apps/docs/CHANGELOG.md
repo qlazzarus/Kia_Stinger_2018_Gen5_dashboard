@@ -1,7 +1,7 @@
 # 스팅어 대시보드 앱 변경 기록
 
 대상: `apps/app` (원래 로컬 작업 경로: `stinger-dashboard\app`)
-마지막 빌드: v2.2 (versionCode 13), 2026-12-28
+마지막 빌드: v2.3 (versionCode 14), 2026-12-28
 
 이 문서는 앱 작업 이력과 OBD 요청표·제약을 기록한 것이다(저장소에서는 `apps/docs/CHANGELOG.md`).
 SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-card/README.md), 실차 검증 요약은 [`VEHICLE_TEST.md`](VEHICLE_TEST.md)에 있다.
@@ -163,6 +163,19 @@ v2.1 위에 만든 `double-obd` 브랜치에서 개발·PC 시험한 다른 OBD 
   `app/replay.ps1` 실제 로그 17개 재생 **103 checks, 0 failed**.
 - **실차 미검증**: Vgate iCar Pro 2S에서 `ATCRA7EX` 수용, ATMA 줄 형식, ATMA 종료 후 첫 요청 복귀, Bluetooth 대역폭. 다음 주행 로그로 확인 필요.
 - **버전**: versionCode 13 / versionName 2.2, `Ui.VERSION = "2.2"`. APK SHA-256 `2FA3F337095CE7B93ADD64C81AB3E9EA44A5B7FA8E0F30B8C5F3366ED6A2D4A5`.
+
+---
+
+## 0h. v2.3 변경 (versionCode 14, 2026-12-28 UI 강화 효과)
+
+가벼운 기본 화면은 그대로 두고, 설정에서 켤 때만 수치 기반 강조 효과를 그린다.
+
+- **설정 위치**: `신호 확인 → 연결` 페이지에 `UI 강화 켜기/끄기` 단추를 추가했다(정차 중에만 누름). 기본은 꺼짐이며 `State.uiFx`(`state.properties`의 `uifx`)로 저장한다.
+- **RPM 오름/내림(주행 화면 위 막대)**: 오르면 주황(`WARN`), 내리면 파랑(`VAC`), 3500 rpm부터 주황·4500 rpm부터 빨강(`ACCENT`)으로 바뀐다.
+  막대 끝에 밝은 띠가 붙고 움직이는 동안 굵어지며, 높은 회전수에서는 1초 주기로 숨쉬듯 오르내린다. 내려갈 때는 옅은 파랑 잔상(`TRAIL`)이 남고 RPM 숫자도 같은 색으로 바뀐다.
+- **DPF 화면**: 부스트 게이지는 0.8 bar부터 주황, 약 1.22 bar부터 빨강이며 음압은 파랑, 끝 띠와 잔상이 움직임을 보여 준다. DPF 잔량 막대는 15 g부터 주황, 24 g부터 빨강과 숨쉬는 끝 띠. 숫자(부스트)도 같은 색.
+- **계산 분리**: `core/UiFx.java`가 오름/내림(`trend`), 빠르기(`rate`), 강조 정도(`rpmHeat`/`boostHeat`/`sootHeat`), 숨쉬기(`pulse`)를 계산하고 Ui가 색·굵기를 정한다. 꺼짐 상태의 그리기는 v2.2와 같다.
+- **버전**: versionCode 14 / versionName 2.3, `Ui.VERSION = "2.3"`. CoreTest **589 checks, 0 failed**(UiFx 계산·State.uifx 저장 시험 21개 추가). APK SHA-256 `303048E8ABE10F9F6B0FE0AB75B7667F1072B6F2A03AF63B37EFA119B9DE1D8A`.
 
 ---
 

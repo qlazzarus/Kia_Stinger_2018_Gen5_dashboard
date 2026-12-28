@@ -1079,6 +1079,33 @@ public class CoreTest {
         s.save(p);
         is("log off", false, State.load(p).log);
         is("log default", true, State.load(new Properties()).log);
+
+        // UI 강화 효과: 저장·기본값과 수치 계산(오름/내림, 강조 정도, 호흡)
+        is("fx default off", false, State.load(new Properties()).uiFx);
+        s.uiFx = true;
+        s.save(p);
+        is("fx saved on", true, State.load(p).uiFx);
+        s.uiFx = false;
+        s.save(p);
+        is("fx saved off", false, State.load(p).uiFx);
+        eq("fx pulse start", 0, UiFx.pulse(0));
+        near("fx pulse mid", 1, UiFx.pulse(UiFx.PULSE_MS / 2), 1e-9);
+        eq("fx pulse wraps", 0, UiFx.pulse(UiFx.PULSE_MS));
+        is("fx trend up", UiFx.UP, UiFx.trend(10, UiFx.RPM_STEP));
+        is("fx trend down", UiFx.DOWN, UiFx.trend(-10, UiFx.RPM_STEP));
+        is("fx trend small flat", UiFx.FLAT, UiFx.trend(2, UiFx.RPM_STEP));
+        is("fx trend nan flat", UiFx.FLAT, UiFx.trend(Double.NaN, UiFx.RPM_STEP));
+        near("fx rate half", .5, UiFx.rate(60, UiFx.RPM_FULL), 1e-9);
+        eq("fx rate cap", 1, UiFx.rate(-999, UiFx.RPM_FULL));
+        eq("fx rpm heat low", 0, UiFx.rpmHeat(3000));
+        near("fx rpm heat mid", .25, UiFx.rpmHeat(3875), 1e-9);
+        eq("fx rpm heat top", 1, UiFx.rpmHeat(6000));
+        eq("fx rpm heat nan", 0, UiFx.rpmHeat(Double.NaN));
+        eq("fx boost heat vacuum", 0, UiFx.boostHeat(-.4));
+        near("fx boost heat mid", .5, UiFx.boostHeat(1.15), 1e-9);
+        eq("fx boost heat top", 1, UiFx.boostHeat(1.6));
+        near("fx soot heat mid", .5, UiFx.sootHeat(22.5), 1e-9);
+        eq("fx soot heat top", 1, UiFx.sootHeat(31));
     }
 
     /** 1.5: 실차 로그에서 나온 문제(배터리 0xFF, TPMS 0, 연료 출렁임, DPF 주기, 음수 차압, 지원 PID) 시험. */

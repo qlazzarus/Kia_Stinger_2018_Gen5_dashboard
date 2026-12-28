@@ -3,6 +3,7 @@ package com.stinger.dashboard;
 import android.content.Intent;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.view.View;
 
 import com.stinger.dashboard.core.Cfg;
@@ -13,6 +14,7 @@ import com.stinger.dashboard.core.Maint;
 import com.stinger.dashboard.core.Model;
 import com.stinger.dashboard.core.Obd;
 import com.stinger.dashboard.core.Src;
+import com.stinger.dashboard.core.UiFx;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,7 +32,7 @@ final class Ui {
     private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "정비", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "2.2";
+    private static final String VERSION = "2.3";
 
     private final Core core;
     private final Model m;
@@ -44,7 +46,7 @@ final class Ui {
     private MaintEdit mt;
     private boolean obdView;
     private String saved = "", note = "";
-    private double rpmBar, boostBar;
+    private double rpmBar, boostBar, rpmGhost, boostGhost;
 
     private static final class Hit {
         final RectF r;
@@ -195,6 +197,11 @@ final class Ui {
         else if (k.equals("log")) {
             m.s.log = !m.s.log;
             m.save = true;
+        } else if (k.equals("fx")) {
+            m.s.uiFx = !m.s.uiFx;
+            m.save = true;
+            note = m.s.uiFx ? "UI 강화 효과를 켰습니다 (RPM·부스트·DPF 바와 숫자 강조)" : "UI 강화 효과를 껐습니다 (기본 화면)";
+            saved = "";
         }
         else if (k.equals("mopen") || k.equals("mdone")) {
             for (Maint x : m.maint) {
@@ -514,10 +521,31 @@ final class Ui {
 
     private void drive() {
         double rpm = m.shown("rpm");
+        boolean fx = m.s.uiFx;
+        long now = SystemClock.elapsedRealtime();
+        double oldRpm = rpmBar;
         rpmBar = Double.isNaN(rpm) ? 0 : rpmBar + (rpm - rpmBar) * .5;
+        double drpm = rpmBar - oldRpm;
+        rpmGhost += (rpmBar - rpmGhost) * .12;
+        int rpmTrend = UiFx.trend(drpm, UiFx.RPM_STEP);
+        double rpmRate = UiFx.rate(drpm, UiFx.RPM_FULL);
+        double rpmHeat = fx ? UiFx.rpmHeat(rpm) : 0;
         g.rect(16, 12, 768, 22, 4, Gx.TRACK);
         float bw = (float) Math.min(768, rpmBar / 5000 * 768);
-        if (bw >= 8) g.rect(16, 12, bw, 22, 4, Gx.FILL);
+        float gw = (float) Math.min(768, rpmGhost / 5000 * 768);
+        // UI 강화: 내려갈 때 막대 뒤에 옅은 꼬리를 남긴다
+        if (fx && gw >= 8 && gw > bw + 3) g.rect(16 + bw - 1, 12, gw - bw + 1, 22, 4, Gx.TRAIL);
+        if (bw >= 8) {
+            int col = !fx ? Gx.FILL : rpmHeat >= .66 ? Gx.ACCENT : rpmTrend == UiFx.UP ? Gx.WARN : rpmTrend == UiFx.DOWN ? Gx.VAC : Gx.FILL;
+            g.rect(16, 12, bw, 22, 4, col);
+            if (fx) {
+                // 막대 끝의 밝은 띠: 오르내리는 동안 굵어지고, 높은 회전수에서는 숨쉬듯 오르내린다
+                float cap = 3 + (rpmTrend != UiFx.FLAT ? 5 * (float) rpmRate : 0)
+                    + (rpmHeat > 0 ? 4 * (float) (UiFx.pulse(now) * rpmHeat) : 0);
+                cap = Math.min(cap, bw);
+                g.rect(16 + bw - cap, 12, cap, 22, 2, Gx.INK);
+            }
+        }
         if (Double.isNaN(rpm) && core.noEngineSignal()) g.text(NO_ENGINE, 400, 28, 16, Gx.DIM, false, Gx.CENTER, 740);
         for (int i = 0; i < 5; i++) g.text("" + i, 16 + i * 153.6f, 54, 16, Gx.DIM, false, i == 0 ? Gx.LEFT : Gx.CENTER, 99);
         g.text("×1000  5", 784, 54, 16, Gx.DIM, false, Gx.RIGHT, 120);
@@ -529,7 +557,13 @@ final class Ui {
         g.val(m.text("spd"), null, 243, 193, 120, 0, Gx.INK, Gx.CENTER, 206);
         g.text("km/h", 243, 224, 20, Gx.DIM, false, Gx.CENTER, 99);
         lab("rpm", 468, 110, Gx.RIGHT);
-        g.val(Double.isNaN(rpm) ? null : Fmt.comma(Math.round(rpm)), null, 468, 146, 34, 0, Gx.INK, Gx.RIGHT, 116);
+        int rpmInk = Gx.INK;
+        if (fx && !Double.isNaN(rpm)) {
+            if (rpmHeat >= .66) rpmInk = Gx.ACCENT;
+            else if (rpmTrend == UiFx.UP) rpmInk = Gx.WARN;
+            else if (rpmTrend == UiFx.DOWN) rpmInk = Gx.VAC;
+        }
+        g.val(Double.isNaN(rpm) ? null : Fmt.comma(Math.round(rpm)), null, 468, 146, 34, 0, rpmInk, Gx.RIGHT, 116);
         lab("순간 소모량", 468, 190, Gx.RIGHT);
         g.val(m.text("flow"), "L/h", 468, 224, 34, 18, Gx.INK, Gx.RIGHT, 116);
 
@@ -565,6 +599,8 @@ final class Ui {
     private void dpf() {
         Cfg sc = m.cfg.get("soot");
         double soot = m.shown("soot"), rg = m.shown("regen"), st = m.s.startG;
+        boolean fx = m.s.uiFx;
+        long now = SystemClock.elapsedRealtime();
         g.rect(16, 12, 418, 204, 6, Gx.PANEL);
         lab(sc.ok || sc.src.equals(Cfg.OFF) ? "DPF 잔량" : "DPF 잔량 (확인 전)", 32, 40, Gx.LEFT);
         g.val(m.text("soot"), "g", 32, 116, 84, 18, sc.ok && !m.dim("soot") ? Gx.INK : Gx.DIM, Gx.LEFT, 210);
@@ -577,7 +613,16 @@ final class Ui {
         } else g.text("재생 안 함", 418, 42, 22, Gx.INK, true, Gx.RIGHT, 180);
         g.rect(32, 152, 386, 18, 4, Gx.TRACK);
         float w = Double.isNaN(soot) ? 0 : (float) (Math.min(30, soot) / 30 * 386);
-        if (w >= 8) g.rect(32, 152, w, 18, 4, Gx.FILL);
+        if (w >= 8) {
+            double sh = fx ? UiFx.sootHeat(soot) : 0;
+            int sootCol = !fx ? Gx.FILL : sh >= .6 ? Gx.ACCENT : sh > 0 ? Gx.WARN : Gx.FILL;
+            g.rect(32, 152, w, 18, 4, sootCol);
+            if (fx && sh > 0) {
+                float cap = 3 + (float) (UiFx.pulse(now) * 4 * sh);
+                cap = Math.min(cap, w);
+                g.rect(32 + w - cap, 152, cap, 18, 2, Gx.INK);
+            }
+        }
         if (!Double.isNaN(st)) g.rect(32 + (float) (Math.min(30, st) / 30 * 386) - 1.5f, 145, 3, 32, 0, Gx.ACCENT);
         g.text("0", 32, 196, 16, Gx.DIM, false, Gx.LEFT, 40);
         g.text(Double.isNaN(st) ? "지난 재생 기록 없음" : "지난 재생 시작 " + Fmt.dec(st, 1) + " g", 418, 196, 16, Gx.DIM, false, Gx.RIGHT, 260);
@@ -588,15 +633,43 @@ final class Ui {
         tile(619, 119, 165, 97, "흡기 온도", "iat", 38, 70);
 
         double b = m.shown("boost");
+        double oldBoost = boostBar;
         boostBar = Double.isNaN(b) ? 0 : boostBar + (b - boostBar) * .5;
+        double db = boostBar - oldBoost;
+        boostGhost += (boostBar - boostGhost) * .12;
+        double bh = fx ? UiFx.boostHeat(b) : 0;
         g.rect(16, 226, 768, 135, 6, Gx.PANEL);
         lab("부스트", 30, 268, Gx.LEFT);
         if (vacuum()) g.text("음압", 90, 268, 17, Gx.VAC, true, Gx.LEFT, 60);
-        g.val(m.text("boost"), "bar", 768, 271, 38, 18, Gx.INK, Gx.RIGHT, 220);
+        int bInk = Gx.INK;
+        if (fx && !Double.isNaN(b)) {
+            if (boostBar < 0) bInk = Gx.VAC;
+            else if (bh >= .6) bInk = Gx.ACCENT;
+            else if (bh > 0) bInk = Gx.WARN;
+        }
+        g.val(m.text("boost"), "bar", 768, 271, 38, 18, bInk, Gx.RIGHT, 220);
         g.rect(30, 285, 738, 14, 0, Gx.TRACK);
         // 실차 최대 부스트 1.53 bar(010B MAP 1바이트 255 kPa 상한), 최저 -0.44 bar → 눈금을 −0.8~+1.6 bar로 맞춘다.
         float zero = 30 + 246, bx = 30 + (float) ((Math.max(-0.8, Math.min(1.6, boostBar)) + 0.8) / 2.4 * 738);
-        if (!Double.isNaN(b)) g.rect(Math.min(zero, bx), 285, Math.abs(bx - zero), 14, 0, boostBar < 0 ? Gx.VAC : Gx.FILL);
+        if (fx) {
+            float gx2 = 30 + (float) ((Math.max(-0.8, Math.min(1.6, boostGhost)) + 0.8) / 2.4 * 738);
+            if (Math.abs(gx2 - bx) > 3) g.rect(Math.min(bx, gx2), 285, Math.abs(gx2 - bx), 14, 0, Gx.TRAIL);
+        }
+        if (!Double.isNaN(b)) {
+            int bCol = !fx ? (boostBar < 0 ? Gx.VAC : Gx.FILL) : boostBar < 0 ? Gx.VAC : bh >= .6 ? Gx.ACCENT : bh > 0 ? Gx.WARN : Gx.FILL;
+            g.rect(Math.min(zero, bx), 285, Math.abs(bx - zero), 14, 0, bCol);
+            if (fx) {
+                int bTrend = UiFx.trend(db, UiFx.BOOST_STEP);
+                double bRate = UiFx.rate(db, UiFx.BOOST_FULL);
+                float span = Math.abs(bx - zero);
+                if (span >= 4) {
+                    float cap = 3 + (bTrend != UiFx.FLAT ? 5 * (float) bRate : 0)
+                        + (bh > 0 ? 4 * (float) (UiFx.pulse(now) * bh) : 0);
+                    cap = Math.min(cap, span);
+                    g.rect(boostBar < 0 ? bx : bx - cap, 285, cap, 14, 0, Gx.INK);
+                }
+            }
+        }
         g.rect(zero - 1, 280, 2, 24, 0, Gx.INK);
         g.text("공기량", 30, 321, 15, Gx.DIM, false, Gx.LEFT, 70);
         g.val(m.text("maf"), "g/s", 108, 321, 18, 15, Gx.INK, Gx.LEFT, 140);
@@ -1027,13 +1100,15 @@ final class Ui {
                 y += 30;
             }
         }
-        key(496, 68, 288, 56, "obd", "OBD 어댑터", can ? GO : OFF);
-        g.text("블루투스 어댑터를 찾아 고르고 연결합니다", 498, 145, 16, Gx.DIM, false, Gx.LEFT, 286);
-        key(496, 156, 288, 56, "export", "기록 복사 · 저장 위치 보기", can ? 0 : OFF);
+        key(496, 68, 288, 52, "obd", "OBD 어댑터", can ? GO : OFF);
+        g.text("블루투스 어댑터를 찾아 고르고 연결합니다", 498, 137, 15, Gx.DIM, false, Gx.LEFT, 286);
+        key(496, 146, 288, 52, "export", "기록 복사 · 저장 위치 보기", can ? 0 : OFF);
         String sd = core.rec.sdState();
-        g.text(sd, 498, 233, 16, sd.startsWith("SD 기록됨") ? Gx.TRIP : sd.contains("없음") ? Gx.WARN : Gx.DIM, false, Gx.LEFT, 286);
-        key(496, 244, 288, 56, "log", m.s.log ? "주행 기록 끄기" : "주행 기록 켜기", can ? 0 : OFF);
-        g.text("2초마다 값과 GPS 위치를 남깁니다", 498, 321, 16, Gx.DIM, false, Gx.LEFT, 286);
+        g.text(sd, 498, 215, 15, sd.startsWith("SD 기록됨") ? Gx.TRIP : sd.contains("없음") ? Gx.WARN : Gx.DIM, false, Gx.LEFT, 286);
+        key(496, 224, 140, 52, "log", m.s.log ? "주행 기록 끄기" : "주행 기록 켜기", can ? (m.s.log ? ON : 0) : OFF);
+        key(644, 224, 140, 52, "fx", m.s.uiFx ? "UI 강화 끄기" : "UI 강화 켜기", can ? (m.s.uiFx ? ON : 0) : OFF);
+        g.text("2초마다 기록", 498, 293, 15, Gx.DIM, false, Gx.LEFT, 132);
+        g.text("바·숫자 강조", 646, 293, 15, m.s.uiFx ? Gx.TRIP : Gx.DIM, false, Gx.LEFT, 132);
         String st = note.length() > 0 ? null : state();
         if (st != null) g.text(st, 16, 351, 17, Gx.WARN, false, Gx.LEFT, 768);
         int n2 = note.indexOf('\n');
