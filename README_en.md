@@ -1,0 +1,63 @@
+# Kia Stinger 2018 Gen5 Head Unit Project
+
+Personal project for a 2018 Kia Stinger (CK) Standard 5th-generation head unit
+(LGE `koecn`, Telechips TCC893X, Android 4.2.2 / API 17).
+
+- Analyzes the stock `upgrade.lgk` (TERJ / AES-128-CTR container) verification pipeline.
+- Builds a **SYST-only** modified ROM (single `/system/bin/changebootpart.sh` replacement)
+  plus SD-card boot hooks for an ADB switch and dashboard app auto-install/launch.
+- The dashboard app will be added separately.
+
+> ⚠️ Unofficial personal project, not affiliated with Kia / Hyundai / LGE.
+> This repository does **not** include stock firmware (`upgrade.lgk`), `.ver` manifests,
+> map data, extracted proprietary binaries, signing keys, or vehicle logs.
+
+## Screenshots
+
+| Drive | Tire / Battery |
+|---|---|
+| ![drive](docs/images/dashboard_main.jpg) | ![tpms](docs/images/dashboard_tpms.jpg) |
+| **ECO** | **DPF** |
+| ![eco](docs/images/dashboard_eco.jpg) | ![dpf](docs/images/dashboard_dpf.jpg) |
+
+## Repository layout
+
+```
+README.md / README_en.md / INSTALL.md
+LICENSE / NOTICE.md / SHA256SUMS / VALIDATION.json
+apps/     dashboard app (to be added)
+rom/      ROM build scripts, SD boot hooks, verification tools
+docs/     build, ADB, limitations, research, plan, status, images
+```
+
+## Key points
+
+- **ROM V1**: only `/system/bin/changebootpart.sh` is replaced (1412 B, same size as stock).
+  At boot completion it runs `/storage/sdcard1/stinger_hook.sh` in the background; if the
+  hook is missing it restores stock host/CarPlay state. SYST SHA-256 trailer, TER FNV-1a
+  slot (`TER+0x7bd`), and `.ver` CRC32 are recomputed. All other partitions, boot image,
+  kernel, recovery, and bootloader are untouched.
+- **LGK integrity**: no RSA signature on the LGK path (keyless FNV-1a + per-partition
+  SHA-256 trailer + `.ver` CRC32). RSA (`/res/keys`) applies only to the separate OTA
+  `update.zip` path. See [`docs/RESEARCH.md`](docs/RESEARCH.md) (Korean).
+- **SD hook**: `ADB_ON` present → USB device ADB (`usb_device`, `mtp,adb`);
+  absent → stock host/CarPlay restore. Hook v2 also installs/updates `dashboard.apk`
+  from SD only when missing/changed (MD5 check) and launches it each boot.
+- **Status**: ROM V1 verified on PC and booted on the test vehicle; SD hook v1/v2 and ADB
+  install verified. See [`VALIDATION.json`](VALIDATION.json).
+
+## Install / build
+
+- [`INSTALL.md`](INSTALL.md) — SD card layout, update procedure, ADB flag, recovery.
+- [`docs/BUILD.md`](docs/BUILD.md) — ROM format, build and verification.
+- [`docs/ADB.md`](docs/ADB.md) — ADB switch, USB driver notes.
+- [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) — limitations and disclaimer.
+
+## Credits
+
+Repository layout and documentation style are inspired by these MIT-licensed projects:
+
+- [reikop/veloster-n-dashboard](https://github.com/reikop/veloster-n-dashboard)
+- [sung9155/i30-pd-dashboard](https://github.com/sung9155/i30-pd-dashboard)
+
+See [`NOTICE.md`](NOTICE.md). This repository's own code and docs are MIT licensed.

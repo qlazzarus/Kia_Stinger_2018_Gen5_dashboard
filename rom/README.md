@@ -20,8 +20,9 @@ ROM modification and SD boot-hook tooling for the 2018 Kia Stinger head unit
   plaintext, patches SYST / TER FNV / `.ver`, and writes a manifest.
 - `build/FnvTool.java` — FNV-1a 32-bit helper used for TER hash slot verification.
 - `build/MANIFEST_V1.json` — checksums of the built V1 ROM (for reference; binary not included).
-- `docs/STINGER_BUILD_PLAN.md` — build/verification/ADB/CarPlay plan.
-- `docs/stinger_upgrade_lgk_analysis_report.md` — full static analysis of the LGK
+- [`../docs/BUILD.md`](../docs/BUILD.md) — ROM format, build and verification procedure.
+- [`../docs/BUILD_PLAN.md`](../docs/BUILD_PLAN.md) — build/verification/ADB/CarPlay plan.
+- [`../docs/RESEARCH.md`](../docs/RESEARCH.md) — full static analysis of the LGK
   verification pipeline (AES-CTR container, FNV integrity, SHA-256 partition trailer,
   RSA only on the separate OTA `update.zip` path, etc.).
 

@@ -1,0 +1,40 @@
+{
+  "project": "Kia_Stinger_2018_Gen5_dashboard",
+  "target": "2018 Kia Stinger (CK) Standard 5th-gen head unit (LGE koecn, TCC893X, Android 4.2.2 / API 17)",
+  "stock_firmware_base": "CK.KOR.SOP.061.250114.STD_M",
+  "checked_at": "2026-12-28",
+  "rom_v1": {
+    "scope": "SYST partition only; /system/bin/changebootpart.sh replaced in-place (1412 B); SYST SHA-256 trailer, TER FNV-1a slot (TER+0x7bd), .ver CRC32 updated; all other partitions unchanged",
+    "binary_in_repo": false,
+    "manifest": {
+      "upgrade.lgk_size": 1206704697,
+      "upgrade.lgk_sha256": "384770f518aa20e1a92a74a4914b33648eaa98a4e4a65df8c49cce57e5872347",
+      "upgrade.lgk_crc32_unsigned": 26572380,
+      "upgrade.lgk_crc32_signed": 26572380,
+      "ter_fnv1a": "731da5d4",
+      "ter_selector": "0x7e955953",
+      "ter_idx": 947,
+      "ter_slot_rel": "0x7bd",
+      "syst_sha256_trailer": "d48663d2a1b6267311e26fee7d129fcc8ea36945a0e8fbf6f1275a5de84b86d0",
+      "changebootpart_sha256": "9b28b775281e400e9dda531370622a1badcc8dbc7b7d62faf90087986aaaf840",
+      "stinger_hook_sha256": "e2d4ddd67ee67ac9f82198ba164b52aeb756e5a8963b40b99c0832006738bc22",
+      "stock_ver_line2": "Stinger_Navigation|upgrade.lgk|345947|26572380|1206704697|1",
+      "elapsed_sec": 6.6
+    }
+  },
+  "verification": {
+    "pc_roundtrip_unpack": true,
+    "pc_plaintext_diff_only_script_and_syst_trailer": true,
+    "syst_sha256_trailer_match": true,
+    "ter_fnv1a_slot_match": true,
+    "ter_header_diff_only_0x7bd_4bytes": true,
+    "ver_crc32_size_match": true,
+    "vehicle_flash_boot": true,
+    "vehicle_changebootpart_sha256_matches_build": true,
+    "vehicle_adb_device_mode_verified": true,
+    "sd_hook_v1_adb_switch_verified": true,
+    "sd_hook_v2_auto_install_launch_added": true
+  },
+  "sd_hook_v2_sha256": "d094d5f18338bedfe1a3f41f67dc48a74366191f147246c0b952bb3e619f546b",
+  "notes": "Firmware binaries, .ver, map data, extracted proprietary files, signing keys, and vehicle logs are not included in this repository."
+}

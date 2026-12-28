@@ -1,0 +1,12 @@
+# 문서 안내
+
+- [`BUILD.md`](BUILD.md) — LGK 컨테이너, ROM V1 변경점, 빌드/검증 절차
+- [`ADB.md`](ADB.md) — ADB_ON 스위치, USB device ADB, Windows/Linux 연결
+- [`LIMITATIONS.md`](LIMITATIONS.md) — 제약, 안전, 면책
+- [`RESEARCH.md`](RESEARCH.md) — LGK 검증 파이프라인 정적 분석 보고서 (한국어)
+- [`BUILD_PLAN.md`](BUILD_PLAN.md) — 빌드 및 실차 검증 계획
+- [`STATUS.md`](STATUS.md) — 진행 상태 기록 (초기 문서)
+- `images/` — 실차 스크린샷
+
+루트 문서: [`../README.md`](../README.md), [`../README_en.md`](../README_en.md),
+[`../INSTALL.md`](../INSTALL.md), [`../NOTICE.md`](../NOTICE.md)
