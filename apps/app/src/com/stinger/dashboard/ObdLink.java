@@ -17,6 +17,8 @@ import android.os.SystemClock;
 import com.stinger.dashboard.core.Elm;
 import com.stinger.dashboard.core.Obd;
 import com.stinger.dashboard.core.Poll;
+import com.stinger.dashboard.core.SniffGate;
+import com.stinger.dashboard.core.Sniffer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,6 +43,9 @@ import java.util.UUID;
 final class ObdLink implements Elm.Pipe {
     interface Sink {
         void onObd(Obd.Req r, int state, byte[] d, long t);
+
+        /** 엿듣기(ATMA)로 얻은 OBD 응답. key는 Obd 키(0x10000|PID, 0x220000|DID)다. */
+        void onSniff(int key, byte[] d, long t);
 
         /** 연결 상태나 오류를 기록에 남기려고 부른다. */
         void onObdLine(String s);
@@ -108,6 +113,26 @@ final class ObdLink implements Elm.Pipe {
     private long usbNoteAt;
     /** 연속 연결/통신 실패 횟수. 실패가 이어지면 재시도 간격을 1→2→4→8→15초로 늘린다. */
     private volatile int failCount;
+
+    // 다른 OBD 진단기를 피해 엿듣기(ATMA)로 오가는 상태. obd 스레드에서만 쓴다.
+    private final SniffGate gate = new SniffGate();
+    private final Sniffer sniffer = new Sniffer();
+    private boolean sniffStarted, sniffBroken;
+    private final Set<Integer> sniffLogged = new HashSet<Integer>();
+    private int sniffCount;
+    /** 엿듣기를 빠져나올 때 되돌릴 연결 상태 문구. */
+    private String connLabel = "";
+
+    /** 연결이 새로 맺어지거나 끊길 때 엿듣기 상태를 모두 지운다. */
+    private void resetSniff() {
+        gate.reset();
+        sniffer.reset();
+        sniffStarted = false;
+        sniffBroken = false;
+        sniffCount = 0;
+        sniffLogged.clear();
+        connLabel = "";
+    }
 
     ObdLink(Context c, Handler main, Sink sink) {
         this.ctx = c.getApplicationContext();
@@ -508,8 +533,10 @@ final class ObdLink implements Elm.Pipe {
                     elm.open();
                 }
                 firstRx.clear();
+                resetSniff();
                 probe(elm);
-                setState(3, "연결됨 · " + UsbSerial.nameOf(d));
+                connLabel = "연결됨 · " + UsbSerial.nameOf(d);
+                setState(3, connLabel);
                 notifyLine("obd usb " + ut + " " + elm.name);
             } catch (IOException e) {
                 if (p != null) p.close();
@@ -524,6 +551,7 @@ final class ObdLink implements Elm.Pipe {
                 usbConn = "";
                 elm = null;
                 poller = null;
+                resetSniff();
                 setState(5, "▲ USB 연결하지 못했습니다: " + shortMsg(e));
                 backoff();
                 return;
@@ -533,6 +561,7 @@ final class ObdLink implements Elm.Pipe {
                 usbConn = "";
                 elm = null;
                 poller = null;
+                resetSniff();
                 setState(5, "▲ USB 연결하지 못했습니다: " + shortMsg(e));
                 backoff();
                 return;
@@ -649,9 +678,11 @@ final class ObdLink implements Elm.Pipe {
                 poller = new Poll();
                 elm.open();
                 firstRx.clear();
+                resetSniff();
                 probe(elm);
                 connMac = tgt;
-                setState(3, "연결됨 · " + nameOf(d, tgt));
+                connLabel = "연결됨 · " + nameOf(d, tgt);
+                setState(3, connLabel);
                 notifyLine("obd link " + tgt + " " + elm.name);
             } catch (IOException e) {
                 closeSocket();
@@ -790,6 +821,10 @@ final class ObdLink implements Elm.Pipe {
         Elm e = elm;
         Poll p = poller;
         if (e == null || p == null) return;
+        if (gate.sniffing()) {
+            sniffOnce(e);
+            return;
+        }
         Set<Integer> keys = want;
         Set<Integer> bad = unsupported;
         if (!bad.isEmpty()) {
@@ -805,7 +840,8 @@ final class ObdLink implements Elm.Pipe {
             Elm.Reply rep = e.ask(r);
             long t = SystemClock.elapsedRealtime();
             p.done(r, rep.state, t);
-            if (rep.state == Elm.REFUSED && !refused.contains(r.key)) {
+            if (rep.state == Elm.REFUSED && p.never(r.key) && !refused.contains(r.key)) {
+                // 한 번의 7F는 남의 거절일 수 있어 Poll이 두 번 연속일 때만 미지원으로 확정한다
                 HashSet<Integer> n = new HashSet<Integer>(refused);
                 n.add(r.key);
                 refused = n;
@@ -821,6 +857,18 @@ final class ObdLink implements Elm.Pipe {
                     + " " + (t - t0) + "ms " + clip(rep.raw, 220));
             }
             deliver(r, rep.state, rep.d, t);
+            if (rep.foreign && !sniffBroken) {
+                // 남의 응답이 섞였다: 우리 요청을 멈추고 ATMA로 엿듣기로 들어간다
+                p.resetMiss();
+                sniffCount = 0;
+                sniffLogged.clear();
+                sniffStarted = false;
+                gate.foreign(t);
+                notifyLine("obd ▲ 다른 OBD 응답 감지 → 엿듣기(ATMA)");
+                return;
+            }
+            // 부딪힘 없이 30초 넘게 능동 폴링을 이어 가면 백오프 단계를 되돌린다
+            gate.due(t);
             if (rep.state != Elm.OK && p.quiet()) {
                 setState(5, "▲ OBD 어댑터가 답하지 않습니다");
                 if (usbTarget.length() > 0) closeUsb();
@@ -846,10 +894,108 @@ final class ObdLink implements Elm.Pipe {
         }
     }
 
+    /** ATMA로 버스 전체를 엿듣는다. 다른 OBD 통신이 10초 이상 끊기면 능동 모드로 돌아간다. */
+    private void sniffOnce(Elm e) {
+        long now = SystemClock.elapsedRealtime();
+        if (!sniffStarted) {
+            try {
+                String filter = e.monitorStart();
+                sniffer.reset();
+                sniffStarted = true;
+                if (connLabel.length() > 0) setState(3, "연결됨 · 엿듣는 중(ATMA " + filter + ")");
+            } catch (IOException ex) {
+                sniffBroken = true;
+                gate.abort(now);
+                notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
+                if (connLabel.length() > 0) setState(3, connLabel);
+                return;
+            } catch (RuntimeException ex) {
+                sniffBroken = true;
+                gate.abort(now);
+                notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
+                if (connLabel.length() > 0) setState(3, connLabel);
+                return;
+            }
+        }
+        try {
+            long until = now + 100;   // 한 바퀴에 이만큼만 줄을 처리하고 loop로 돌아간다
+            boolean unsupported = false;
+            for (int i = 0; i < 400; i++) {
+                String line = e.monitorLine(0);
+                if (line == null) break;
+                long t = SystemClock.elapsedRealtime();
+                if (line.trim().equals("?")) {
+                    // ATMA를 모르는 어댑터: 다음 요청도 '?'만 받게 되므로 엿듣기를 끈다
+                    unsupported = true;
+                    sniffBroken = true;
+                    break;
+                }
+                Sniffer.Msg m = sniffer.feed(line, t);
+                gate.line(t, sniffer.activity());
+                if (m != null) {
+                    sniffCount++;
+                    if (sniffLogged.add(m.key)) {
+                        notifyLine("obd sniff " + keyName(m.key) + " " + m.d.length + "B");
+                    }
+                    deliverSniff(m.key, m.d, t);
+                }
+                if (t >= until) break;
+            }
+            now = SystemClock.elapsedRealtime();
+            if (unsupported) {
+                e.monitorAbort();
+                notifyLine("obd ▲ 이 어댑터는 ATMA 엿듣기를 지원하지 않음");
+                gate.resume(now);
+                sniffStarted = false;
+                poller.resetMiss();
+                if (connLabel.length() > 0) setState(3, connLabel);
+            } else if (gate.due(now)) {
+                // 다른 OBD 통신이 조용해졌으니 ATMA를 멈추고 다음 바퀴에 능동 요청을 한 번 보낸다
+                e.monitorStop();
+                long done = SystemClock.elapsedRealtime();
+                notifyLine("obd 엿듣기 끝(" + sniffCount + "개 응답) → 능동 재시도");
+                gate.resume(done);
+                sniffStarted = false;
+                poller.resetMiss();
+                if (connLabel.length() > 0) setState(3, connLabel);
+            }
+        } catch (IOException ex) {
+            setState(5, "▲ OBD 엿듣기 끊김: " + shortMsg(ex));
+            if (usbTarget.length() > 0) closeUsb();
+            else closeSocket();
+            elm = null;
+            poller = null;
+            backoff();
+        } catch (RuntimeException ex) {
+            setState(5, "▲ OBD 엿듣기 오류: " + shortMsg(ex));
+            if (usbTarget.length() > 0) closeUsb();
+            else closeSocket();
+            elm = null;
+            poller = null;
+            backoff();
+        }
+    }
+
+    private static String keyName(int key) {
+        Obd.Req r = Obd.get(key);
+        if (r != null) return r.cmd;
+        if ((key & 0xff0000) == 0x220000) return String.format(Locale.US, "22%04X", key & 0xffff);
+        if ((key & 0xff0000) == 0x010000) return String.format(Locale.US, "01%02X", key & 0xff);
+        return Integer.toHexString(key).toUpperCase(Locale.US);
+    }
+
     private void deliver(final Obd.Req r, final int st, final byte[] d, final long t) {
         main.post(new Runnable() {
             @Override public void run() {
                 sink.onObd(r, st, d, t);
+            }
+        });
+    }
+
+    private void deliverSniff(final int key, final byte[] d, final long t) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                sink.onSniff(key, d, t);
             }
         });
     }
@@ -938,6 +1084,7 @@ final class ObdLink implements Elm.Pipe {
         unsupported = Collections.emptySet();
         refused = Collections.emptySet();
         firstRx.clear();
+        resetSniff();
         in = null;
         out = null;
         if (s != null) {
@@ -956,6 +1103,7 @@ final class ObdLink implements Elm.Pipe {
         unsupported = Collections.emptySet();
         refused = Collections.emptySet();
         firstRx.clear();
+        resetSniff();
         if (p != null) p.close();
     }
 

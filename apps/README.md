@@ -7,8 +7,8 @@
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
 - 현재 릴리스: **v2.1 (versionCode 12)** — [`dashboard.apk`](dashboard.apk)
 - APK SHA-256: `F86620B9115FBEFF58478FABB6C416FB0B0FF26C34AE96E01F3339C038F9019A`
-- CoreTest: **535 checks, 0 failed** (PC 계산 시험, double-obd 브랜치 소스 기준) — 응답 혼입·엿듣기(Sniffer)·전환 규칙(SniffGate) 시험 추가
-  (릴리스 APK `dashboard.apk`는 v2.1 그대로이며, ATMA 엿듣기 실행부는 아직 앱에 연결하지 않았습니다)
+- CoreTest: **568 checks, 0 failed** (PC 계산 시험, double-obd 브랜치 소스 기준) — 응답 혼입·엿듣기(Sniffer)·전환 규칙(SniffGate)·ATMA 실행부(Elm/ObdLink) 시험 추가
+  (저장소의 `dashboard.apk`는 v2.1 `main` 릴리스 그대로입니다. double-obd 브랜치 소스는 versionCode 13 · `2.2-doubleobd`로 빌드됩니다.)
 
 ## 구성
 
@@ -25,7 +25,7 @@ apps/
 │  │  └─ com/stinger/dashboard/
 │  │     ├─ core/             Android 비의존 계산 로직 (Items, Model, Obd, Poll, Elm, Sniffer, SniffGate 등)
 │  │     └─ *.java            화면·서비스·OBD/USB 연결·기록
-│  ├─ test/CoreTest.java      PC 계산 시험 (535 checks)
+│  ├─ test/CoreTest.java      PC 계산 시험 (568 checks)
 │  ├─ test/LogReplay.java     sig_*.csv OBD 원문 재생 시험
 │  ├─ res/ assets/            리소스, 스팅어 엠블럼, MIT 고지
 │  ├─ pc/ fake/               pctest용 Android 스텁과 가짜 Micom
@@ -33,7 +33,7 @@ apps/
 ├─ docs/
 │  ├─ CHANGELOG.md            기능·변경 기록, OBD 요청표, 제약 (상세)
 │  ├─ VEHICLE_TEST.md         실차 로그 검증 결과와 남은 과제
-│  └─ DOUBLE_OBD.md           double-obd 브랜치: 응답 혼입 파서 보강, Sniffer/SniffGate, 로그 재생 시험
+│  └─ DOUBLE_OBD.md           double-obd 브랜치: 응답 혼입 파서 보강, ATMA 엿듣기 연결, 로그 재생 시험
 └─ sd-card/
    ├─ stinger_log.sh          앱 로그를 SD카드로 자동 복사 (선택)
    ├─ LOG_COPY                빈 파일 — 있을 때만 로그 복사
@@ -120,6 +120,7 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 - USB: OBDLink EX(FTDI) 확인됨. `ADB_ON` 파일이 있으면 USB device 모드라 host OBD를 쓸 수 없으므로 `ADB_ON`을 빼고 부팅해야 합니다.
   CarPlay 동글과 같은 USB 포트를 동시에 쓸 수 없습니다.
 - 같은 OBD 버스에 다른 진단기(폰 앱 등)가 동시에 요청하면 응답이 섞여 멀티프레임 값이 깨질 수 있습니다. 어댑터 하나만 사용하세요.
+  (double-obd 브랜치에서는 응답 혼입을 감지하면 능동 요청을 멈추고 ATMA로 엿들어 피합니다.)
 - DPF 재생 판정은 `22E0F1` DPF 온도 ≥550°C 추정입니다(실제 재생 플래그 DID 미확인).
 - `22E003`(목표/실제 부스트 업스트림), `22E021`(터보 게이지·VGT/웨이스트게이트 듀티)은 OBDb/Kia-Stinger 정의상
   후보이나 이 2018 차량에서는 `REFUSED 31`로 확인되어 값에 쓰지 않습니다.
@@ -144,8 +145,12 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 
 ### double-obd 브랜치 추가분 (실험, `main` 미반영)
 
-- `Elm.parse`: 다른 진단기의 멀티프레임 응답 무시, `Poll`: 부정 응답 2회 연속이어야 미지원 처리
+- `Elm.parse`: 다른 진단기의 멀티프레임 응답 무시, 우리 응답 뒤에 섞인 남의 응답은 `Reply.foreign`으로 표시
+- `Poll`: 부정 응답(7F) 2회 연속이어야 미지원 확정(`never(key)`), 혼입 시 `resetMiss()`
 - `Sniffer`: ELM327 ATMA(monitor all) 프레임을 헤더별 ISO-TP로 재조립해 `41 PID` / `62 DID` 응답을 만든다
-- `SniffGate`: 남의 응답 감지 → 엿듣기, 다른 OBD 통신이 10초 끊기면 1회 재시도, 연속 충돌 시 20→40→60초
+- `SniffGate`: 남의 응답 감지 → 엿듣기, 다른 OBD 통신이 10초 끊기면 1회 재시도, 연속 충돌 시 20→40→60초, 30초 깨끗하면 초기화
+- `Elm`: ATMA 읽기/멈추기. Bluetooth 대역폭을 위해 수신 필터 `ATCRA7EX`(ECM·TCU) → 실패 시 `7E8` → `ALL`; 흐름 제어 끄기(`ATCFC0`)와 복귀 시 `ATCFC1`·헤더·필터 재설정
+- `ObdLink`/`Core`: `foreign` 감지 즉시 능동 폴링 중단 → ATMA 엿듣기 → `onSniff(key, data)` → `Model.frame`. 10초 조용하면 능동 요청 1회 재시도. ATMA 거절 시 능동 파싱만 계속
+- 상태/로그: `연결됨 · 엿듣는 중(ATMA 7EX)`, `obd ▲ 다른 OBD 응답 감지 → 엿듣기(ATMA)`, `obd sniff <명령> <n>B`(키마다 첫 응답만), `obd 엿듣기 끝(N개 응답) → 능동 재시도`
 - `replay.ps1`: 실제 `sig_*.csv` 로그로 `Elm.parse`/`Model`/`Sniffer`/`SniffGate`를 PC에서 재생 (2026-12-28 로그 17개: 103 checks, 0 failed)
 - 상세: [`docs/DOUBLE_OBD.md`](docs/DOUBLE_OBD.md)

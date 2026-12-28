@@ -115,10 +115,21 @@ public final class Poll {
         return miss >= QUIET;
     }
 
+    /** 엿듣기에서 돌아올 때처럼, 남의 응답과 부딪혀 생긴 무응답 횟수를 지운다. */
+    public void resetMiss() {
+        miss = 0;
+    }
+
     /** 이번 연결에서 차가 거절한 것의 수. */
     public int refused() {
         int n = 0;
         for (Track t : tracks.values()) if (t.never) n++;
         return n;
+    }
+
+    /** 이 요청이 두 번 연속 거절되어 미지원으로 확정됐는지. */
+    public boolean never(int key) {
+        Track t = tracks.get(key);
+        return t != null && t.never;
     }
 }

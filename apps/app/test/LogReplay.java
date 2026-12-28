@@ -36,7 +36,7 @@ public class LogReplay {
 
     static int checks, fails;
     static int rxLines, probeLines, skipped, busLines;
-    static int stateOk, stateBad, payloadChecked, payloadBad, clippedOwn, modelFed, valueChecked;
+    static int stateOk, stateBad, payloadChecked, payloadBad, clippedOwn, modelFed, valueChecked, parseForeign;
     static int sniffFrames, sniffMsgs, sniffForeign;
     static final Map<String, Integer> sniffKeys = new TreeMap<String, Integer>();
     static final Map<String, Integer> foreignKeys = new TreeMap<String, Integer>();
@@ -162,6 +162,7 @@ public class LogReplay {
                     input = r.raw;
                 }
                 Elm.Reply rep = Elm.parse(input, q);
+                if (rep.foreign) parseForeign++;
                 if (rep.state == st(r.state)) {
                     stateOk++;
                 } else if ("OK".equals(r.state) && logClipped(r)) {
@@ -476,7 +477,7 @@ public class LogReplay {
         System.out.println("files " + fileStats.size() + ", rx lines " + rxLines + ", probe lines " + probeLines
             + ", unsupported-cmd skipped " + skipped + ", BUS lines " + busLines);
         System.out.println("Elm.parse: logged state matched " + stateOk + ", mismatched " + stateBad
-            + ", own reply cut by log clip " + clippedOwn);
+            + ", own reply cut by log clip " + clippedOwn + ", foreign flag on " + parseForeign + " lines");
         System.out.println("payload bytes: checked " + payloadChecked + ", mismatched " + payloadBad);
         System.out.println("Model: payloads fed " + modelFed + ", value checks " + valueChecked);
         System.out.println("Sniffer: frames " + sniffFrames + ", messages " + sniffMsgs

@@ -30,7 +30,7 @@ final class Ui {
     private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "정비", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "2.1";
+    private static final String VERSION = "2.2-doubleobd";
 
     private final Core core;
     private final Model m;

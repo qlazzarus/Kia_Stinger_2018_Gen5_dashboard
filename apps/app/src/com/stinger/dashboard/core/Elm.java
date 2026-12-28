@@ -33,6 +33,8 @@ public final class Elm {
         /** 서비스와 번호를 뺀 데이터. Torque 식의 A가 d[0]이다. */
         public byte[] d;
         public String raw = "";
+        /** 우리 요청의 응답이 아닌 OBD 응답(다른 진단기의 것)이 같은 응답 문자열에 섞였는지. */
+        public boolean foreign;
     }
 
     private static final int AT_MS = 2000, ASK_MS = 6000, LONG = 8192;
@@ -41,6 +43,9 @@ public final class Elm {
     private final Log log;
     private int hdr = -1;
     private boolean fcSet;
+    /** ATMA(엿듣기) 중인지, 그리고 부분 줄을 모아 두는 버퍼. */
+    private boolean monitor, fcOff;
+    private final StringBuilder monBuf = new StringBuilder(64);
     /** 어댑터가 말한 이름. */
     public String name = "";
 
@@ -102,6 +107,9 @@ public final class Elm {
     public void open() throws IOException {
         hdr = -1;
         fcSet = false;
+        monitor = false;
+        fcOff = false;
+        monBuf.setLength(0);
         String r;
         try {
             r = at("ATZ", 4000);
@@ -129,6 +137,8 @@ public final class Elm {
         hdr = -1;
         String s = hex3(h);
         must("ATSH" + s);
+        // 엿듣기(ATMA) 때 껐던 자동 흐름 제어를 되살린다
+        if (fcOff && ok("ATCFC1")) fcOff = false;
         // 긴 응답은 물어본 제어기만 받으면 되지만, 이 명령을 모르는 어댑터도 있어서 있어도 없어도 된다
         ok("ATCRA" + hex3(h + 8));
         // 여러 줄로 오는 답을 이어 달라는 신호를 물어본 제어기에게 보낸다. 모르는 어댑터는 알아서 한다
@@ -143,6 +153,95 @@ public final class Elm {
     public Reply ask(Obd.Req r) throws IOException {
         target(r.hdr);
         return parse(send(r.cmd, ASK_MS), r);
+    }
+
+    /** ATMA(monitor all)로 들어가 다른 진단기의 OBD 통신을 엿듣는다. 우리 요청과 흐름 제어는 멈춘다.
+     *  블루투스가 주력이라 버스 전체를 다 받으면 느려지므로 OBD 진단 헤더(7E0~7EF)만 받는다.
+     *  돌려주는 값은 실제로 걸린 수신 필터("7EX", "7E8", "ALL")다. */
+    public String monitorStart() throws IOException {
+        while (pipe.read(0) >= 0) continue;
+        // 다른 진단기의 멀티프레임 통신에 우리가 흐름 제어를 보내지 않게 한다
+        if (ok("ATCFC0")) fcOff = true;
+        // 이전 요청의 수신 주소 필터(ATCRA7Ex)를 바꾼다. 7EX는 7E0~7EF(ECM·TCU 요청/응답)만 받는다.
+        // X 와일드카드를 모르는 어댑터는 7E8(ECM 응답)만, 그것도 안 되면 전체 수신으로 물러난다.
+        String filter;
+        if (ok("ATCRA7EX")) filter = "7EX";
+        else if (ok("ATCRA7E8")) filter = "7E8";
+        else {
+            if (!ok("ATCRA")) ok("ATAR");
+            filter = "ALL";
+        }
+        hdr = -1;
+        fcSet = false;
+        monBuf.setLength(0);
+        monitor = true;
+        pipe.write("ATMA\r".getBytes("US-ASCII"));
+        return filter;
+    }
+
+    /** 엿듣기 중인지. ATMA가 스스로 끝나 '>'를 받으면 false가 된다. */
+    public boolean monitoring() {
+        return monitor;
+    }
+
+    /** 모니터(ATMA)에서 한 줄을 읽는다. ms 안에 줄이 끝나지 않으면 null이고 받은 조각은 다음 호출에 이어 읽는다. */
+    public String monitorLine(int ms) throws IOException {
+        long end = ms <= 0 ? 0 : System.nanoTime() + ms * 1000000L;
+        while (true) {
+            int wait;
+            if (ms <= 0) wait = 0;
+            else {
+                long left = (end - System.nanoTime()) / 1000000;
+                if (left < 0) return null;
+                wait = (int) Math.max(1, left);
+            }
+            int c = pipe.read(wait);
+            if (c < 0) {
+                if (ms > 0 && System.nanoTime() < end) continue;
+                return null;
+            }
+            if (c == '>') {
+                monitor = false;
+                if (monBuf.length() > 0) {
+                    String s = monBuf.toString();
+                    monBuf.setLength(0);
+                    return s;
+                }
+                return null;
+            }
+            if (c == '\r' || c == '\n') {
+                if (monBuf.length() == 0) continue;
+                String s = monBuf.toString();
+                monBuf.setLength(0);
+                return s;
+            }
+            if (c == 0) continue;
+            if (monBuf.length() < 160) monBuf.append((char) c);
+        }
+    }
+
+    /** 엿듣기를 멈추고 평소 요청 모드로 돌아간다. 다음 ask()가 헤더·필터·흐름 제어를 다시 세운다. */
+    public void monitorStop() throws IOException {
+        if (monitor) {
+            // ATMA는 아무 글자나 보내면 멈추고 '>'를 보낸다
+            pipe.write("\r".getBytes("US-ASCII"));
+            long end = System.nanoTime() + AT_MS * 1000000L;
+            while (true) {
+                long left = (end - System.nanoTime()) / 1000000;
+                int c = left <= 0 ? -1 : pipe.read((int) Math.max(1, left));
+                if (c < 0) throw new Late("ATMA 멈춤");
+                if (c == '>') break;
+            }
+        }
+        monitorAbort();
+    }
+
+    /** ATMA를 보내지 않고 엿듣기 상태만 되돌린다('?'로 거절당했을 때 등). */
+    public void monitorAbort() {
+        monitor = false;
+        monBuf.setLength(0);
+        hdr = -1;
+        fcSet = false;
     }
 
     private static int nib(char c) {
@@ -163,7 +262,8 @@ public final class Elm {
 
     /** 어댑터가 준 글자를 풀어 물어본 값을 찾는다. 여러 줄로 온 답은 순서를 확인하며 잇는다.
      *  같은 OBD 버스에 다른 진단기가 있으면 남의 응답(특히 멀티프레임)이 섞여 들어올 수 있다.
-     *  첫 프레임의 서비스·번호가 이 요청의 응답(양성 41/62 또는 부정 7F)과 다르면 그 응답이 끝날 때까지 무시한다. */
+     *  첫 프레임의 서비스·번호가 이 요청의 응답(양성 41/62 또는 부정 7F)과 다르면 그 응답이 끝날 때까지 무시하고,
+     *  우리 응답 뒤에 섞인 남의 응답은 r.foreign으로 알려 준다(엿듣기 전환 판단용). */
     public static Reply parse(String s, Obd.Req q) {
         Reply r = new Reply();
         r.raw = clean(s);
@@ -196,6 +296,7 @@ public final class Elm {
                 }
                 // 다른 진단기의 멀티프레임 응답이면 우리 버퍼를 건드리지 않고 버린다.
                 if (!headMatches(q, d)) {
+                    r.foreign = true;
                     foreignOpen = true;
                     buf = null;
                     continue;
@@ -208,11 +309,19 @@ public final class Elm {
                 continue;
             } else if (p >> 4 == 2) {
                 // 버린 다른 응답의 이어짐은 무시한다.
-                if (foreignOpen) continue;
-                if (buf == null) continue;
+                if (foreignOpen) {
+                    r.foreign = true;
+                    continue;
+                }
+                if (buf == null) {
+                    // 첫 프레임 없이 온 이어짐 프레임: 남의 응답 꼬리이거나 첫 프레임을 놓친 것
+                    r.foreign = true;
+                    continue;
+                }
                 if ((p & 15) != seq) {
                     buf = null;
                     bad = true;
+                    r.foreign = true;
                     continue;
                 }
                 int k = Math.min(d.length - 1, buf.length - n);
@@ -227,24 +336,48 @@ public final class Elm {
                 continue;
             }
             if (m == null) continue;
-            if (m.length >= 3 && (m[0] & 255) == 0x7f && (m[1] & 255) == q.sid) {
-                r.code = m[2] & 255;
-                // 0x78은 "조금 뒤에 답하겠다"이다. 이어서 답이 오면 그것을 쓴다
-                if (r.code != 0x78) r.state = REFUSED;
+            if (m.length >= 3 && (m[0] & 255) == 0x7f) {
+                if ((m[1] & 255) != q.sid) {
+                    r.foreign = true; // 다른 서비스 요청이 거절된 답
+                    continue;
+                }
+                // 7F에는 요청 번호가 없어 남의 거절과 구분할 수 없다. 우리 것으로 보고 기록만 한다.
+                if (r.state == NONE) {
+                    r.code = m[2] & 255;
+                    // 0x78은 "조금 뒤에 답하겠다"이다. 이어서 답이 오면 그것을 쓴다
+                    if (r.code != 0x78) r.state = REFUSED;
+                }
                 continue;
             }
             int skip = q.sid == 1 ? 2 : 3;
-            if (m.length <= skip || (m[0] & 255) != q.sid + 0x40) continue;
+            if (m.length <= skip || (m[0] & 255) != q.sid + 0x40) {
+                if (positive(m)) r.foreign = true;
+                continue;
+            }
             int id = q.sid == 1 ? m[1] & 255 : (m[1] & 255) << 8 | m[2] & 255;
-            if (id != q.id) continue;
-            r.state = OK;
-            r.d = new byte[m.length - skip];
-            System.arraycopy(m, skip, r.d, 0, r.d.length);
-            return r;
+            if (id != q.id) {
+                r.foreign = true;
+                continue;
+            }
+            if (r.state != OK) {
+                r.state = OK;
+                r.d = new byte[m.length - skip];
+                System.arraycopy(m, skip, r.d, 0, r.d.length);
+            }
+            // 우리 응답을 찾은 뒤에도 계속 읽어, 뒤에 섞인 남의 응답 표시(r.foreign)를 붙인다
         }
-        if (r.state == NONE && (bad || buf != null)) r.state = BAD;
-        else if (r.state == NONE && bus) r.state = BUS;
+        if (r.state == NONE) {
+            if (bad || buf != null) r.state = BAD;
+            else if (bus) r.state = BUS;
+        }
         return r;
+    }
+
+    /** 서비스 01/22의 양성 응답(41..4A PID …, 62/63 DID …) 모양인지. */
+    private static boolean positive(byte[] m) {
+        if (m == null || m.length == 0) return false;
+        int b = m[0] & 255;
+        return b >= 0x41 && b <= 0x4a || b == 0x62 || b == 0x63;
     }
 
     /** 멀티프레임 첫 프레임(b[0]=PCI, b[1]=길이, b[2..7]=첫 6바이트)이 이 요청의 응답인지. */

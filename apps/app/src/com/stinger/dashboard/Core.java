@@ -164,6 +164,11 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
         if (state == Elm.OK && d != null) model.frame(r.key, d, t);
     }
 
+    /** 엿듣기(ATMA)로 얻은 다른 진단기의 OBD 응답도 같은 신호 자리에 넣는다. */
+    @Override public void onSniff(int key, byte[] d, long t) {
+        if (d != null) model.frame(key, d, t);
+    }
+
     @Override public void onObdLine(String s) {
         rec.line(SystemClock.elapsedRealtime(), s);
     }

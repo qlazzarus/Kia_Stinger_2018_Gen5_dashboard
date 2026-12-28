@@ -651,7 +651,7 @@ public class CoreTest {
         eq("obd rpm stale", Double.NaN, m.shown("rpm"));
     }
 
-    static void elm() {
+    static void elm() throws Exception {
         Elm.Reply r = Elm.parse("7E804410C09FC\r", Obd.get(Obd.RPM));
         is("elm state", Elm.OK, r.state);
         is("elm rpm bytes", "09 FC", hex(r.d));
@@ -682,10 +682,12 @@ public class CoreTest {
         Obd.Req slow = p.next(all, 500);
         is("poll slow next", Obd.COOL, slow.key);
         p.done(slow, Elm.REFUSED, 500);
+        is("not never after one refused", false, p.never(Obd.COOL));
         Set<Integer> cool = new HashSet<Integer>();
         cool.add(Obd.COOL);
         is("refused retried once", Obd.COOL, p.next(cool, 3000).key);
         p.done(slow, Elm.REFUSED, 3000);
+        is("never after two refused", true, p.never(Obd.COOL));
         is("refused not asked again", null, p.next(cool, 100000));
         is("one refused", 1, p.refused());
 
@@ -701,6 +703,102 @@ public class CoreTest {
         r = Elm.parse("7E82144556677\r" + dpf, Obd.get(Obd.DPF));
         is("orphan tail ignored state", Elm.OK, r.state);
         eq("orphan tail ignored len", 75, r.d.length);
+
+        // 우리 응답 뒤에 남의 응답이 붙은 실제 로그(19:46:06): 우리 값은 그대로 두고 foreign만 표시한다
+        r = Elm.parse("7E80341056A\r7E8102562ED01FFFF7E\r7E821F8001D4C288649\r7E8224B93A009251300\r"
+            + "7E8230F0FB100FF1A00\r7E824024AC75FFF1E03\r7E82500001D55555555\r", Obd.get(Obd.COOL));
+        is("foreign mixed state", Elm.OK, r.state);
+        is("foreign mixed bytes", "6A", hex(r.d));
+        is("foreign mixed flag", true, r.foreign);
+        // 21:07:35 로그: 우리 0133 응답 뒤 남의 0104와 22ED05
+        r = Elm.parse("7E803413365\r7E803410465\r7E8102462ED05BCF3FF\r7E821F800FF00000000\r7E82200000000000000\r"
+            + "7E823001F151F15FF00\r7E82400007F0616020E\r7E82519015555555555\r", Obd.get(Obd.BARO_STD));
+        is("foreign 0133 state", Elm.OK, r.state);
+        is("foreign 0133 bytes", "65", hex(r.d));
+        is("foreign 0133 flag", true, r.foreign);
+        // 깨끗한 응답
+        r = Elm.parse("7E804410C0C5E\r", Obd.get(Obd.RPM));
+        is("foreign clean flag", false, r.foreign);
+        // 남의 첫 프레임이 먼저 와도 우리 응답을 찾고 foreign을 남긴다
+        r = Elm.parse("7E8100A62ED29112233\r7E82144556677\r7E803410567\r", Obd.get(Obd.COOL));
+        is("foreign before state", Elm.OK, r.state);
+        is("foreign before flag", true, r.foreign);
+        // 첫 프레임 없이 남은 이어짐 프레임(2201A0 NONE 같은 경우)
+        r = Elm.parse("7E923089F0F0A0E01FF\r7E924C1C00D00C63800\r", Obd.get(Obd.ATF));
+        is("foreign orphan state", Elm.NONE, r.state);
+        is("foreign orphan flag", true, r.foreign);
+        // 7F는 요청 번호가 없어 우리 것으로 본다. 다른 서비스의 7F는 남의 것
+        r = Elm.parse("7E8037F2231\r", Obd.get(Obd.DPF));
+        is("foreign refused ours", false, r.foreign);
+        r = Elm.parse("7E8037F0131\r", Obd.get(Obd.DPF));
+        is("foreign refused other sid state", Elm.NONE, r.state);
+        is("foreign refused other sid flag", true, r.foreign);
+        // 통신 오류는 foreign이 아니다
+        r = Elm.parse("CAN ERROR", Obd.get(Obd.RPM));
+        is("foreign bus state", Elm.BUS, r.state);
+        is("foreign bus flag", false, r.foreign);
+
+        // ATMA 엿듣기: 흐름 제어/필터를 풀고 ATMA를 보낸 뒤 줄을 읽고, '\r'로 멈춰 '>'를 받는다
+        FakeElm fp = new FakeElm("7E804410C0C5E", "7E8102562ED01FFFF7E", "7E821F8001A37298E49");
+        Elm em = new Elm(fp, new Elm.Log() {
+            @Override public void line(String s) {}
+        });
+        String filter = em.monitorStart();
+        is("monitor start cfc0", true, fp.log.indexOf("ATCFC0\r") >= 0);
+        is("monitor filter 7EX", "7EX", filter);
+        is("monitor start filter acra", true, fp.log.indexOf("ATCRA7EX\r") >= 0);
+        is("monitor start atma", true, fp.log.indexOf("ATMA\r") >= 0);
+        is("monitor active", true, em.monitoring());
+        is("monitor line1", "7E804410C0C5E", em.monitorLine(0));
+        is("monitor line2", "7E8102562ED01FFFF7E", em.monitorLine(0));
+        is("monitor line3", "7E821F8001A37298E49", em.monitorLine(0));
+        is("monitor line end", null, em.monitorLine(0));
+        em.monitorStop();
+        is("monitor stop active false", false, em.monitoring());
+        is("monitor stop sent cr", true, fp.log.toString().endsWith("\r"));
+        // 다음 능동 요청은 흐름 제어를 되살리고 헤더/필터를 다시 세운 뒤 정상 응답을 받는다
+        r = em.ask(Obd.get(Obd.RPM));
+        is("monitor restore cfc1", true, fp.log.indexOf("ATCFC1\r") >= 0);
+        is("monitor restore atsh", true, fp.log.indexOf("ATSH7E0\r") >= 0);
+        is("monitor restore ask state", Elm.OK, r.state);
+        is("monitor restore ask bytes", "0C 5E", hex(r.d));
+    }
+
+    /** ELM327 흉내: AT 명령에는 OK를, ATMA에는 미리 넣은 줄을, 멈춤 '\r'에는 '>'를 돌려준다. */
+    static final class FakeElm implements Elm.Pipe {
+        final java.util.ArrayDeque<Integer> in = new java.util.ArrayDeque<Integer>();
+        final StringBuilder log = new StringBuilder();
+        final String[] stream;
+        boolean monitoring;
+
+        FakeElm(String... stream) {
+            this.stream = stream;
+        }
+
+        void add(String s) {
+            for (int i = 0; i < s.length(); i++) in.add(Integer.valueOf(s.charAt(i)));
+        }
+
+        @Override public void write(byte[] b) throws java.io.IOException {
+            String s = new String(b, "US-ASCII");
+            log.append(s);
+            if (s.equals("ATMA\r")) {
+                monitoring = true;
+                for (String line : stream) add(line + "\r");
+            } else if (monitoring && s.equals("\r")) {
+                monitoring = false;
+                add("\r>");
+            } else if (s.startsWith("AT")) {
+                add("OK\r\r>");
+            } else if (s.matches("(01|22)[0-9A-F]+\\r")) {
+                add("7E804410C0C5E\r\r>");
+            }
+        }
+
+        @Override public int read(int ms) {
+            Integer c = in.poll();
+            return c == null ? -1 : c.intValue();
+        }
     }
 
     /** 다른 OBD 응답 엿듣기(Sniffer)와 능동↔엿듣기 전환 규칙(SniffGate). */
@@ -1108,7 +1206,7 @@ public class CoreTest {
         eq("dte zero is none", Double.NaN, dz.shown("dte"));
     }
 
-    public static void main(String[] a) {
+    public static void main(String[] a) throws Exception {
         drive();
         formulas();
         trip();
