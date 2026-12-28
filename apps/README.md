@@ -5,17 +5,17 @@
 
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
-- 현재 릴리스: **v2.1 (versionCode 12)** — [`dashboard.apk`](dashboard.apk)
-- APK SHA-256: `F86620B9115FBEFF58478FABB6C416FB0B0FF26C34AE96E01F3339C038F9019A`
-- CoreTest: **568 checks, 0 failed** (PC 계산 시험, double-obd 브랜치 소스 기준) — 응답 혼입·엿듣기(Sniffer)·전환 규칙(SniffGate)·ATMA 실행부(Elm/ObdLink) 시험 추가
-  (저장소의 `dashboard.apk`는 v2.1 `main` 릴리스 그대로입니다. double-obd 브랜치 소스는 versionCode 13 · `2.2-doubleobd`로 빌드됩니다.)
+- 현재 릴리스: **v2.2 (versionCode 13)** — [`dashboard.apk`](dashboard.apk)
+- APK SHA-256: `2FA3F337095CE7B93ADD64C81AB3E9EA44A5B7FA8E0F30B8C5F3366ED6A2D4A5`
+- CoreTest: **568 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기(Sniffer)·전환 규칙(SniffGate)·ATMA 실행부(Elm/ObdLink) 시험 포함
+- 로그 재생 시험: 실제 `sig_*.csv` 17개 **103 checks, 0 failed** (`app/replay.ps1`)
 
 ## 구성
 
 ```
 apps/
 ├─ README.md                  이 문서
-├─ dashboard.apk              빌드된 릴리스 APK (v2.1, versionCode 12)
+├─ dashboard.apk              빌드된 릴리스 APK (v2.2, versionCode 13)
 ├─ app/                       Android 앱 소스 (Android SDK 프로젝트)
 │  ├─ AndroidManifest.xml
 │  ├─ build.ps1               CoreTest + APK 빌드/서명 (Windows PowerShell)
@@ -33,7 +33,7 @@ apps/
 ├─ docs/
 │  ├─ CHANGELOG.md            기능·변경 기록, OBD 요청표, 제약 (상세)
 │  ├─ VEHICLE_TEST.md         실차 로그 검증 결과와 남은 과제
-│  └─ DOUBLE_OBD.md           double-obd 브랜치: 응답 혼입 파서 보강, ATMA 엿듣기 연결, 로그 재생 시험
+│  └─ DOUBLE_OBD.md           다른 OBD 진단기 공존: 응답 혼입 파서 보강, ATMA 엿듣기, 로그 재생 시험, 실차 확인 항목
 └─ sd-card/
    ├─ stinger_log.sh          앱 로그를 SD카드로 자동 복사 (선택)
    ├─ LOG_COPY                빈 파일 — 있을 때만 로그 복사
@@ -57,12 +57,14 @@ SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2
   - TPMS 4바퀴 공기압·온도, 배터리 전압(`0142` 대체)·잔량·수명·용량, 대기압, 외기온
 - 내비 기본 통신(`0x8610` 등)으로는 속도·시동/엔진 상태·누적거리·주행가능거리·변속 레버·외기온·계기판 평균연비만
   받을 수 있고, 엔진 CAN(`0x88xx`)은 오지 않습니다. 그래서 RPM·냉각수·부스트·DPF·TPMS 등은 OBD 어댑터가 필요합니다.
+- 다른 OBD 진단기 공존(v2.2): 응답에 남의 프레임이 섞이면 즉시 능동 요청을 멈추고 ELM327 `ATMA`로 엿들어(Bluetooth 대역폭을 위해 `ATCRA7EX` 필터) 같은 항목 값을 갱신합니다.
+  다른 OBD 통신이 10초 끊기면 능동 요청 1회 재시도(연속 충돌 시 20→40→60초). 상세·실차 확인 항목은 [`docs/DOUBLE_OBD.md`](docs/DOUBLE_OBD.md)
 - 주행 기록 CSV(2초마다, 시동 끄면 저장), 신호 원본 로그, SD카드 자동 로그 복사(`sd-card/`)
 - 2단계 플로팅 진입점: 대시보드가 앞에 없을 때 DPF 값이 없으면 스팅어 엠블럼 아이콘, 값이 들어오면 DPF 미니 창
 - USB 권한 도우미 `UsbGrant`(루트 부팅 훅이 실행) — 이 내비에 USB 권한 창이 없어 LGE `IUsbManager.getDeviceList(Bundle)`로
   OBDLink EX 권한을 앱 UID에 부여
 
-### 요청 폴링 타임테이블 (v2.0, 부스트 항목 켜짐 기준)
+### 요청 폴링 타임테이블 (v2.1 기준, 부스트 항목 켜짐 기준)
 
 - **빠른 순환(매 바퀴, 실제 약 0.6~0.9초)**: `010C` RPM, `010B` MAP(부스트), `0110` MAF, `015E` 연료소모율,
   `22E0F1` DPF 차압·온도·흡기온·재생 추정
@@ -102,7 +104,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\apps\app\build.ps1
   같은 서명 키를 계속 써야 합니다.
 
 PC 화면 시험(선택): `powershell -ExecutionPolicy Bypass -File .\apps\app\pctest.ps1`
-(`android-tools/head-unit-fonts` 필요, 현재 빌드 검증은 CoreTest만 수행)
+(`android-tools/head-unit-fonts` 필요. Bluetooth/USB 스텁이 없어 현재 빌드 검증은 CoreTest와 `replay.ps1`로 수행)
+
+실제 차량 로그 재생 시험: `powershell -ExecutionPolicy Bypass -File .\apps\app\replay.ps1` (기본 `E:\StingerDash\log`, 다른 로그는 `-Logs`로 지정)
 
 ## 설치
 
@@ -119,8 +123,8 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
   `setPin("1234")`(다음 재시도 `0000`)을 자동 입력합니다. CarPlay/Android Auto 연결 중이면 LGE 펌웨어가 페어링을 취소합니다.
 - USB: OBDLink EX(FTDI) 확인됨. `ADB_ON` 파일이 있으면 USB device 모드라 host OBD를 쓸 수 없으므로 `ADB_ON`을 빼고 부팅해야 합니다.
   CarPlay 동글과 같은 USB 포트를 동시에 쓸 수 없습니다.
-- 같은 OBD 버스에 다른 진단기(폰 앱 등)가 동시에 요청하면 응답이 섞여 멀티프레임 값이 깨질 수 있습니다. 어댑터 하나만 사용하세요.
-  (double-obd 브랜치에서는 응답 혼입을 감지하면 능동 요청을 멈추고 ATMA로 엿들어 피합니다.)
+- 같은 OBD 버스에 다른 진단기(폰 앱 등)가 동시에 요청하면 응답이 섞여 멀티프레임 값이 깨질 수 있습니다. v2.2에서는 응답 혼입을 감지하면 능동 요청을 멈추고 ATMA로 엿들어 피합니다.
+  다만 ATMA 엿듣기(필터·줄 형식·복귀)는 아직 실차 검증 전이며, 같은 PID/DID를 동시에 묻는 경우는 구분할 수 없습니다.
 - DPF 재생 판정은 `22E0F1` DPF 온도 ≥550°C 추정입니다(실제 재생 플래그 DID 미확인).
 - `22E003`(목표/실제 부스트 업스트림), `22E021`(터보 게이지·VGT/웨이스트게이트 듀티)은 OBDb/Kia-Stinger 정의상
   후보이나 이 2018 차량에서는 `REFUSED 31`로 확인되어 값에 쓰지 않습니다.
@@ -134,23 +138,22 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 - Stinger 2.2 디젤 UDS/DID 정의 일부는 **OBDb/Kia-Stinger** (CC BY-SA 4.0, https://github.com/OBDb/Kia-Stinger)를 참고했습니다.
 
 
-## v2.1 변경 요약
+## v2.2 변경 요약
+
+- 다른 OBD 진단기 공존: `Elm.parse`가 남의 응답을 무시하고 `Reply.foreign`으로 표시, `Poll`은 7F 2회 연속일 때만 미지원 확정(`never(key)`)
+- `Sniffer`: ELM327 `ATMA` 프레임을 헤더별 ISO-TP로 재조립해 `41 PID` / `62 DID` 응답으로 만들어 `Model`에 전달
+- `SniffGate`: 남의 응답 감지 → 엿듣기, 다른 OBD 통신 10초 끊기면 능동 요청 1회 재시도, 연속 충돌 시 20→40→60초, 30초 깨끗하면 초기화
+- `Elm`: ATMA 읽기/멈추기. 수신 필터 `ATCRA7EX`(ECM·TCU) → `7E8` → `ALL` 순 물러남, `ATCFC0`와 복귀 시 `ATCFC1`·헤더·필터 재설정
+- `ObdLink`/`Core`: `foreign` 감지 즉시 능동 폴링 중단 → ATMA 엿듣기 → `onSniff(key, data)` → `Model.frame`. ATMA를 거절하는 어댑터에서는 능동 파싱만 계속
+- 상태/로그: `연결됨 · 엿듣는 중(ATMA 7EX)`, `obd ▲ 다른 OBD 응답 감지 → 엿듣기(ATMA)`, `obd sniff <명령> <n>B`, `obd 엿듣기 끝(N개 응답) → 능동 재시도`
+- PC 시험: CoreTest **568 checks**, `replay.ps1` 실제 로그 17개 **103 checks, 0 failed**
+- 실차 미검증: Vgate iCar Pro 2S에서 `ATCRA7EX` 수용·ATMA 줄 형식·ATMA 종료 후 첫 요청 복귀·Bluetooth 대역폭 ([`docs/DOUBLE_OBD.md`](docs/DOUBLE_OBD.md))
+- 버전: versionCode 13 / versionName 2.2, `Ui.VERSION = "2.2"`
+
+### v2.1 (이전)
 
 - USB/CAN ERROR 재연결 백오프(1→2→4→8→15초)와 반복 로그 억제, BUS 시 probe 즉시 중단
 - 2018 차량에서 거절(`REFUSED 31`)되는 `22ECD0`·`22E003`·`22E021` probe 제거
 - 연료 잔량 필터 강화: 정차 중에도 즉시 반영하지 않고 최근 5표본 중앙값 + 표본당 0.5L 제한, 5분 공백 후 기준 재설정
 - 시동 끈 뒤 DTE 0 꼬리값 무효 처리
 - 부스트 게이지 눈금 −0.8~+1.6 bar 조정
-- 남은 과제: 다른 진단기 응답이 섞일 때의 `Elm.parse` 보강은 별도 논의 후 진행
-
-### double-obd 브랜치 추가분 (실험, `main` 미반영)
-
-- `Elm.parse`: 다른 진단기의 멀티프레임 응답 무시, 우리 응답 뒤에 섞인 남의 응답은 `Reply.foreign`으로 표시
-- `Poll`: 부정 응답(7F) 2회 연속이어야 미지원 확정(`never(key)`), 혼입 시 `resetMiss()`
-- `Sniffer`: ELM327 ATMA(monitor all) 프레임을 헤더별 ISO-TP로 재조립해 `41 PID` / `62 DID` 응답을 만든다
-- `SniffGate`: 남의 응답 감지 → 엿듣기, 다른 OBD 통신이 10초 끊기면 1회 재시도, 연속 충돌 시 20→40→60초, 30초 깨끗하면 초기화
-- `Elm`: ATMA 읽기/멈추기. Bluetooth 대역폭을 위해 수신 필터 `ATCRA7EX`(ECM·TCU) → 실패 시 `7E8` → `ALL`; 흐름 제어 끄기(`ATCFC0`)와 복귀 시 `ATCFC1`·헤더·필터 재설정
-- `ObdLink`/`Core`: `foreign` 감지 즉시 능동 폴링 중단 → ATMA 엿듣기 → `onSniff(key, data)` → `Model.frame`. 10초 조용하면 능동 요청 1회 재시도. ATMA 거절 시 능동 파싱만 계속
-- 상태/로그: `연결됨 · 엿듣는 중(ATMA 7EX)`, `obd ▲ 다른 OBD 응답 감지 → 엿듣기(ATMA)`, `obd sniff <명령> <n>B`(키마다 첫 응답만), `obd 엿듣기 끝(N개 응답) → 능동 재시도`
-- `replay.ps1`: 실제 `sig_*.csv` 로그로 `Elm.parse`/`Model`/`Sniffer`/`SniffGate`를 PC에서 재생 (2026-12-28 로그 17개: 103 checks, 0 failed)
-- 상세: [`docs/DOUBLE_OBD.md`](docs/DOUBLE_OBD.md)

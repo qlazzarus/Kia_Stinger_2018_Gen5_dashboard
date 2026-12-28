@@ -1,7 +1,7 @@
 # 실차 로그 검증 결과 (2026-12-28)
 
 대상: 2018 Kia Stinger 2.2 디젤, LGE `koecn` 5세대 내비 (Android 4.2.2)
-앱: v2.0 (versionCode 11) · 블루투스 Vgate iCar Pro 2S / USB OBDLink EX
+앱: v2.2 (versionCode 13) · 블루투스 Vgate iCar Pro 2S / USB OBDLink EX (1·2장 실차 데이터는 v2.0 로그 기준)
 
 > 차량 주행 로그 원본(CSV, `sig_*.csv`, `hook.log`, `usb_grant.log`)은 저장소에 포함하지 않습니다.
 > 아래는 로그에서 확인한 사실과 남은 과제만 정리한 것입니다.
@@ -48,9 +48,19 @@
 - `22ECD0/22E003/22E021` probe 제거(2018에서 모두 REFUSED 31)
 - 연료 잔량 필터 강화(정차 중에도 중앙값·표본당 0.5L, 5분 공백 후 기준 재설정)
 - DTE 0 꼬리값 무효 처리, 부스트 게이지 눈금 −0.8~+1.6 bar
-- 1번(다른 진단기 응답 혼입 시 `Elm.parse` 보강)은 별도 논의 후 진행
+- 1번(다른 진단기 응답 혼입 시 `Elm.parse` 보강)은 v2.2에서 반영(아래 3-1장)
 
-## 3-1. 아래는 v2.0 로그에서 남은 문제 (참고)
+## 3-1. v2.2 반영 (2026-12-28, 다른 OBD 진단기 공존)
+
+- **PC 시험 완료**: CoreTest 568 checks, 0 failed. 실제 로그 17개 재생(`app/replay.ps1`) 103 checks, 0 failed
+  (`Elm.parse` 상태 428/428, 응답 바이트 94/94, Model 값 77/77, Sniffer 111메시지 중 다른 진단기 9개, foreign 표시 15줄)
+- 구현: 응답 혼입 감지(`Elm.parse` `Reply.foreign`) → 능동 폴링 중단 → ATMA 엿듣기(`ATCRA7EX` 필터) → `Model` 갱신,
+  다른 OBD 통신 10초 끊기면 능동 요청 1회 재시도(연속 충돌 시 20→40→60초). 상세 [`DOUBLE_OBD.md`](DOUBLE_OBD.md)
+- **실차 미검증**: Vgate iCar Pro 2S에서 `ATCRA7EX` 수용 여부, ATMA 줄 형식, ATMA 종료 후 첫 요청 복귀, Bluetooth 대역폭.
+  다음 주행 `sig_*.csv`에서 `obd ▲ 다른 OBD 응답 감지 → 엿듣기(ATMA)`, `연결됨 · 엿듣는 중(ATMA 7EX)`, `obd sniff …`,
+  `obd 엿듣기 끝(N개 응답) → 능동 재시도` 줄로 확인 필요.
+
+## 3-2. 아래는 v2.0 로그에서 남은 문제 (참고)
 
 
 1. **다른 진단기 응답 혼입**: `obd rx` 원문에 앱이 보내지 않는 요청(`0104`, `22ED29`, `22ED05`)의 응답이 섞이고,

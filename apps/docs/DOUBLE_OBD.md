@@ -1,7 +1,7 @@
-# double-obd 브랜치 — 다른 OBD 송수신기와 공존하기
+# 다른 OBD 송수신기와 공존하기 (v2.2)
 
-기준: `main` v2.1 (versionCode 12) 위에 만든 실험 브랜치입니다. `main`과 `E:\dashboard.apk`(v2.1)는 바꾸지 않았습니다.
-이 브랜치의 앱 소스는 **v2.2-doubleobd (versionCode 13)** 로 빌드됩니다.
+이 문서는 2018 Stinger 대시보드 앱 **v2.2 (versionCode 13)** 에 들어간 다른 OBD 진단기 공존 기능을 정리한 것이다.
+v2.1 위에 만든 `double-obd` 브랜치에서 개발·PC 시험한 뒤 v2.2로 `main`에 합쳤다(앱 소스 versionName `2.2`, `build.ps1` versionCode 13).
 
 ## 배경 (실차 로그)
 

@@ -43,12 +43,15 @@ docs/     build, ADB, limitations, research, plan, status, images
 - **SD hook**: `ADB_ON` present → USB device ADB (`usb_device`, `mtp,adb`);
   absent → stock host/CarPlay restore. Hook v2 also installs/updates `dashboard.apk`
   from SD only when missing/changed (MD5 check) and launches it each boot.
-- **Dashboard app (`apps/`)**: `com.stinger.dashboard` v2.1 (versionCode 12). Reads OBD-II via
+- **Dashboard app (`apps/`)**: `com.stinger.dashboard` v2.2 (versionCode 13). Reads OBD-II via
   Bluetooth ELM327 (classic SPP) or USB OBDLink EX (FTDI user-space USB serial on Android 4.2.2).
   RSS/temperature/turbo/DPF/TPMS/battery values, drive CSV + signal logs, SD log copy, floating
   Stinger emblem launcher, USB permission helper (`UsbGrant`). See [`apps/README.md`](apps/README.md).
+  v2.2 coexists with another OBD tester on the same bus: foreign responses are ignored/flagged, polling pauses,
+  and the adapter listens with ELM327 ATMA (`ATCRA7EX` filter) until 10 s of quiet before one retry probe
+  ([`apps/docs/DOUBLE_OBD.md`](apps/docs/DOUBLE_OBD.md)). PC-tested; real-car ATMA behaviour is still to be verified.
 - **Status**: ROM V1 verified on PC and booted on the test vehicle; SD hook v1/v2 and ADB
-  install verified; app v2.1 USB OBDLink EX verified in long drive logs
+  install verified; app v2.1 USB OBDLink EX verified in long drive logs; app v2.2 other-tester coexistence is PC-tested (CoreTest 568 checks, log replay 103 checks) and pending real-car ATMA validation
   (`apps/docs/VEHICLE_TEST.md`). See [`VALIDATION.json`](VALIDATION.json).
 
 ## Install / build

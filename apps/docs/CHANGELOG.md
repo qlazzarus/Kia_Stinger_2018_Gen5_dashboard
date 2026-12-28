@@ -1,7 +1,7 @@
 # 스팅어 대시보드 앱 변경 기록
 
 대상: `apps/app` (원래 로컬 작업 경로: `stinger-dashboard\app`)
-마지막 빌드: v2.1 (versionCode 12), 2026-12-28
+마지막 빌드: v2.2 (versionCode 13), 2026-12-28
 
 이 문서는 앱 작업 이력과 OBD 요청표·제약을 기록한 것이다(저장소에서는 `apps/docs/CHANGELOG.md`).
 SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-card/README.md), 실차 검증 요약은 [`VEHICLE_TEST.md`](VEHICLE_TEST.md)에 있다.
@@ -145,6 +145,24 @@ SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-
   DPF 화면 게이지 범위를 기존 −1~+2 bar에서 **−0.8~+1.6 bar**(눈금 −0.8 / 0 / +0.8 / +1.6)로 맞췄다.
 - **남은 과제(다음 논의)**: 다른 OBD 진단기 응답이 섞일 때 `Elm.parse`가 남의 멀티프레임 응답을 무시하는 보강은 이번에 하지 않았다(사용자와 별도 논의 후).
 - **버전**: versionCode 12 / versionName 2.1, `Ui.VERSION = "2.1"`. CoreTest **450 checks, 0 failed** (연료 정차 비반영·5분 후 기준 재설정·DTE 0 무효 시험 반영).
+
+---
+
+## 0g. v2.2 변경 (versionCode 13, 2026-12-28 다른 OBD 진단기 공존)
+
+v2.1 위에 만든 `double-obd` 브랜치에서 개발·PC 시험한 다른 OBD 진단기 공존 기능을 v2.2로 합쳤다.
+상세 설계·한계·실차 확인 항목은 [`DOUBLE_OBD.md`](DOUBLE_OBD.md)(저장소에서는 `apps/docs/DOUBLE_OBD.md`)에 있다.
+
+- **응답 혼입 파서 보강 (`Elm.parse`, `Poll`)**: 남의 멀티프레임 응답을 첫 프레임 모양(`41 PID`/`62 DID`/`7F sid`)으로 구분해 무시하고,
+  우리 응답 뒤에 섞인 남의 응답은 `Reply.foreign`으로 표시한다. `7F`는 요청 번호가 없어 우리 것으로 보고 `Poll`이 2번 연속일 때만 미지원 확정(`never(key)`), 혼입 시 `resetMiss()`.
+- **엿듣기 (`Sniffer`, `SniffGate`, `Elm` ATMA, `ObdLink`, `Core`)**: `foreign`을 감지하면 즉시 능동 요청을 멈추고 `ATMA`로 엿듣는다.
+  Bluetooth 대역폭을 위해 수신 필터 `ATCRA7EX`(ECM·TCU) → 실패 시 `7E8` → `ALL`; 다른 OBD 통신이 10초 끊기면 능동 요청 1회 재시도,
+  연속 충돌 시 20→40→60초, 30초 깨끗하면 초기화. 엿들은 응답은 `onSniff(key, data)` → `Model.frame`으로 같은 항목에 반영한다.
+- **로그**: `obd ▲ 다른 OBD 응답 감지 → 엿듣기(ATMA)`, `obd 연결됨 · 엿듣는 중(ATMA 7EX)`, `obd sniff <명령> <n>B`(키마다 첫 응답), `obd 엿듣기 끝(N개 응답) → 능동 재시도`.
+- **PC 시험**: CoreTest **568 checks, 0 failed**(Elm.parse foreign 17, FakeElm ATMA 모니터 14, Sniffer 45, SniffGate 32 등),
+  `app/replay.ps1` 실제 로그 17개 재생 **103 checks, 0 failed**.
+- **실차 미검증**: Vgate iCar Pro 2S에서 `ATCRA7EX` 수용, ATMA 줄 형식, ATMA 종료 후 첫 요청 복귀, Bluetooth 대역폭. 다음 주행 로그로 확인 필요.
+- **버전**: versionCode 13 / versionName 2.2, `Ui.VERSION = "2.2"`. APK SHA-256 `2FA3F337095CE7B93ADD64C81AB3E9EA44A5B7FA8E0F30B8C5F3366ED6A2D4A5`.
 
 ---
 

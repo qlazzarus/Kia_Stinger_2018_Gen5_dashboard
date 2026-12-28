@@ -61,6 +61,9 @@ if [ -f $SD/stinger_log.sh ]; then /system/bin/sh $SD/stinger_log.sh & fi
 - 2026-12-28 v2.1 (versionCode 12): USB/CAN ERROR 재연결 백오프와 로그 억제, 2018에서 거절되는 확장 DID probe(`22ECD0/22E003/22E021`) 제거,
   연료 잔량 필터 강화(정차 중에도 중앙값·표본당 0.5L 제한, 5분 공백 후 기준 재설정), DTE 0 꼬리값 제거, 부스트 게이지 눈금 −0.8~+1.6 bar 조정.
   자세한 내용은 [`../README.md`](../README.md) 0f절에 있습니다.
+- 2026-12-28 v2.2 (versionCode 13): 다른 OBD 진단기 응답이 섞이면 능동 요청을 멈추고 ELM327 ATMA로 엿들어(`ATCRA7EX` 필터) 같은 항목 값을 갱신,
+  다른 OBD 통신이 10초 끊기면 능동 요청 1회 재시도(연속 충돌 시 20→40→60초). 응답 혼입 파서 보강·로그 재생 시험(`replay.ps1`) 추가.
+  ATMA 동작은 실차 검증 전이며, 자세한 내용은 [`../docs/DOUBLE_OBD.md`](../docs/DOUBLE_OBD.md)와 [`../README.md`](../README.md) 0g절에 있습니다.
 - 자세한 파일별 변경과 OBD 요청표는 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md)에 전부 적었습니다.
 - `LOG_COPY`는 그대로입니다. `stinger_hook.sh`, `stinger_log.sh`는 v1.5에서 바뀌었습니다(최신 파일로 교체 필요).
 

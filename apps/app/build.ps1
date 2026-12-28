@@ -2,7 +2,7 @@
 # 같은 서명 열쇠(signing 폴더)를 계속 써야 차에 덮어 설치된다. 새로 낼 때마다 $code를 1씩 올린다.
 $ErrorActionPreference = 'Stop'
 $code = 13
-$name = '2.2-doubleobd'
+$name = '2.2'
 $app = $PSScriptRoot
 $sdk = Join-Path (Split-Path (Split-Path $app)) 'android-tools'
 $bt = "$sdk\android-14"
