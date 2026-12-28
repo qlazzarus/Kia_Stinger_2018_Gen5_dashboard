@@ -7,7 +7,7 @@
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
 - 현재 릴리스: **v2.1 (versionCode 12)** — [`dashboard.apk`](dashboard.apk)
 - APK SHA-256: `F86620B9115FBEFF58478FABB6C416FB0B0FF26C34AE96E01F3339C038F9019A`
-- CoreTest: **450 checks, 0 failed** (PC 계산 시험)
+- CoreTest: **458 checks, 0 failed** (PC 계산 시험) — double-obd 브랜치에서 응답 혼입 시험 8개 추가
 
 ## 구성
 
@@ -29,7 +29,8 @@ apps/
 │  └─ (out/, signing/)        빌드 산출물·서명 키 — 저장소에 포함하지 않음
 ├─ docs/
 │  ├─ CHANGELOG.md            기능·변경 기록, OBD 요청표, 제약 (상세)
-│  └─ VEHICLE_TEST.md         실차 로그 검증 결과와 남은 과제
+│  ├─ VEHICLE_TEST.md         실차 로그 검증 결과와 남은 과제
+│  └─ DOUBLE_OBD.md           double-obd 브랜치: 다른 OBD 응답 혼입 대비 파서 보강
 └─ sd-card/
    ├─ stinger_log.sh          앱 로그를 SD카드로 자동 복사 (선택)
    ├─ LOG_COPY                빈 파일 — 있을 때만 로그 복사
