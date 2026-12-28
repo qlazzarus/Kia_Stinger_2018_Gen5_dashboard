@@ -703,6 +703,185 @@ public class CoreTest {
         eq("orphan tail ignored len", 75, r.d.length);
     }
 
+    /** 다른 OBD 응답 엿듣기(Sniffer)와 능동↔엿듣기 전환 규칙(SniffGate). */
+    static void sniff() {
+        // 실제 21:07:34 로그의 22E0F1 응답(우리 요청)을 ATMA 줄처럼 먹인다
+        String[] dpf = {"7E8102B62E0F1FFFFFF", "7E821FC001A8E49A300", "7E822030100004AC61B", "7E8239D688447131800",
+            "7E8248FFF0010000100", "7E8251708030000F4F7", "7E82600035555555555"};
+        Sniffer s = new Sniffer();
+        Sniffer.Msg m = null;
+        for (int i = 0; i < dpf.length; i++) m = s.feed(dpf[i], 1000 + i);
+        is("sniff dpf key", Obd.DPF, m == null ? null : Integer.valueOf(m.key));
+        eq("sniff dpf len", 40, m == null ? -1 : m.d.length);
+        eq("sniff dpf iat raw", 71, m == null ? -1 : m.d[20] & 255);
+        eq("sniff dpf dp raw", 23, m == null ? -1 : m.d[31] & 255);
+        eq("sniff dpf dt raw", 8, m == null ? -1 : m.d[32] & 255);
+        is("sniff obd activity", true, s.activity());
+
+        // 공백이 있는 ATMA 형식(ATS1)과 소문자도 같은 결과
+        Sniffer s1 = new Sniffer();
+        Sniffer.Msg sm = s1.feed("7e8 04 41 0c 0c 5e", 10);
+        is("sniff spaced key", Obd.RPM, sm == null ? null : Integer.valueOf(sm.key));
+        is("sniff spaced bytes", "0C 5E", sm == null ? null : hex(sm.d));
+        is("sniff spaced activity", true, s1.activity());
+
+        // 다른 진단기의 22ED01 응답(21:07:34 로그): 대기압 값이 우리 Model에 그대로 들어간다
+        String[] baro = {"7E8102562ED01FFFF7E", "7E821F8001A37298E49", "7E82247A3A000251300", "7E8230F189000FF1A00",
+            "7E824024AC778FF1E03", "7E82500001D55555555"};
+        Sniffer sb = new Sniffer();
+        m = null;
+        for (int i = 0; i < baro.length; i++) m = sb.feed(baro[i], 2000 + i);
+        is("sniff 22ED01 key", Obd.BARO, m == null ? null : Integer.valueOf(m.key));
+        eq("sniff 22ED01 len", 34, m == null ? -1 : m.d.length);
+        eq("sniff 22ED01 d9", 0x49, m == null ? -1 : m.d[9] & 255);
+        Model fm = new Model();
+        if (m != null) fm.frame(m.key, m.d, 2000);
+        near("sniff 22ED01 baro", 0x49 * 13.72549, fm.shown("baro"), 1e-4);
+
+        // 21:07:35 로그: 우리 0133 응답 뒤에 남의 0104 단일 응답과 22ED05 멀티프레임이 섞인 경우
+        Sniffer smx = new Sniffer();
+        java.util.ArrayList<Integer> got = new java.util.ArrayList<Integer>();
+        java.util.ArrayList<Sniffer.Msg> msgs = new java.util.ArrayList<Sniffer.Msg>();
+        String[] mixed = {"7E803413365", "7E803410465", "7E8102462ED05BCF3FF", "7E821F800FF00000000",
+            "7E82200000000000000", "7E823001F151F15FF00", "7E82400007F0616020E", "7E82519015555555555"};
+        for (int i = 0; i < mixed.length; i++) {
+            Sniffer.Msg x = smx.feed(mixed[i], 3000 + i);
+            if (x != null) {
+                got.add(x.key);
+                msgs.add(x);
+            }
+        }
+        is("sniff mixed count", 3, got.size());
+        is("sniff mixed first 0133", Obd.BARO_STD, got.size() > 0 ? got.get(0) : null);
+        is("sniff mixed second 0104", 0x10004, got.size() > 1 ? got.get(1) : null);
+        is("sniff mixed third 22ED05", 0x22ED05, got.size() > 2 ? got.get(2) : null);
+        is("sniff mixed 0133 bytes", "65", msgs.size() > 0 ? hex(msgs.get(0).d) : null);
+        is("sniff mixed 0104 bytes", "65", msgs.size() > 1 ? hex(msgs.get(1).d) : null);
+        eq("sniff mixed 22ED05 len", 33, msgs.size() > 2 ? msgs.get(2).d.length : -1);
+
+        // 21:07:33 probe 0140 로그: 남의 22ED29 멀티프레임(0F=15바이트)과 0104
+        Sniffer sp = new Sniffer();
+        got.clear();
+        msgs.clear();
+        String[] probe = {"7E8100F62ED29079300", "7E8210000003D0E3BDB", "7E822944F5555555555", "7E803410469"};
+        for (int i = 0; i < probe.length; i++) {
+            Sniffer.Msg x = sp.feed(probe[i], 4000 + i);
+            if (x != null) {
+                got.add(x.key);
+                msgs.add(x);
+            }
+        }
+        is("sniff 22ED29 count", 2, got.size());
+        is("sniff 22ED29 key", 0x22ED29, got.size() > 0 ? got.get(0) : null);
+        eq("sniff 22ED29 len", 12, msgs.size() > 0 ? msgs.get(0).d.length : -1);
+        is("sniff 22ED29+0104", 0x10004, got.size() > 1 ? got.get(1) : null);
+
+        // OBD가 아닌 차량 CAN(545 …)은 무시하고, OBD 요청(7E0 02 01 0C)은 활동으로만 센다
+        Sniffer se = new Sniffer();
+        is("sniff non-obd ignored", null, se.feed("545E0001A0080000000", 5000));
+        is("sniff non-obd activity", false, se.activity());
+        is("sniff request no msg", null, se.feed("7E002010C0000000000", 5010));
+        is("sniff request activity", true, se.activity());
+        is("sniff activityLine req", true, Sniffer.activityLine("7E002010C0000000000"));
+        is("sniff activityLine car", false, Sniffer.activityLine("545E0001A0080000000"));
+        is("sniff activityLine cf", true, Sniffer.activityLine("7E821F8001A37298E49"));
+
+        // 이어짐 번호가 틀리면 버리고, 새 첫 프레임부터 다시 맞춘다
+        Sniffer sq = new Sniffer();
+        is("sniff ff open", null, sq.feed(baro[0], 6000));
+        is("sniff wrong seq", null, sq.feed("7E82247A3A000251300", 6001));
+        is("sniff orphan cf after drop", null, sq.feed(baro[1], 6002));
+        Sniffer.Msg q = null;
+        for (int i = 0; i < baro.length; i++) q = sq.feed(baro[i], 6010 + i);
+        is("sniff after wrong seq key", Obd.BARO, q == null ? null : Integer.valueOf(q.key));
+        eq("sniff after wrong seq len", 34, q == null ? -1 : q.d.length);
+
+        // 3초 넘게 끊긴 조립 버퍼는 버린다
+        Sniffer st = new Sniffer();
+        is("sniff stale open", null, st.feed(baro[0], 7000));
+        is("sniff stale cf ignored", null, st.feed(baro[1], 11001));
+        is("sniff stale fresh ff", null, st.feed(baro[0], 11002));
+        Sniffer.Msg sm2 = null;
+        for (int i = 1; i < baro.length; i++) sm2 = st.feed(baro[i], 11003 + i);
+        is("sniff stale reassembled", Obd.BARO, sm2 == null ? null : Integer.valueOf(sm2.key));
+
+        // 7E8(ECM)와 7E9(TCU) 멀티프레임이 프레임 단위로 섞여도 헤더별로 따로 맞춘다
+        String[] atf = {"7E9102A6201A0FFFFC0", "7E921000C480000000C", "7E92200000067000008", "7E9234CAB070B0001FF",
+            "7E924C0C01C0032CB00", "7E92500000000000000", "7E92600AAAAAAAAAAAA"};
+        Sniffer si = new Sniffer();
+        got.clear();
+        for (int i = 0; i < dpf.length; i++) {
+            Sniffer.Msg x = si.feed(dpf[i], 8000 + i * 2);
+            if (x != null) got.add(x.key);
+            x = si.feed(atf[i], 8001 + i * 2);
+            if (x != null) got.add(x.key);
+        }
+        is("sniff interleaved count", 2, got.size());
+        is("sniff interleaved contains dpf", true, got.contains(Obd.DPF));
+        is("sniff interleaved contains atf", true, got.contains(Obd.ATF));
+
+        // ---- SniffGate: 능동 ↔ 엿듣기 전환과 10초 조용함/백오프
+        SniffGate g = new SniffGate();
+        is("gate starts active", false, g.sniffing());
+        is("gate quiet base", 10000L, g.quiet());
+        is("gate active not due", false, g.due(100000));
+        g.foreign(1000);
+        is("gate enters sniff", true, g.sniffing());
+        is("gate first collision level 0", 0, g.level());
+        is("gate retry after 10s quiet", 11000L, g.retryAt());
+        is("gate not due at 10999", false, g.due(10999));
+        g.line(4000, true);
+        is("gate obd line pushes retry", 14000L, g.retryAt());
+        g.line(9500, false);
+        is("gate non-obd line ignored", 14000L, g.retryAt());
+        is("gate due at 14000", true, g.due(14000));
+        g.resume(14000);
+        is("gate active after retry", false, g.sniffing());
+        g.foreign(16000);
+        is("gate second collision level 1", 1, g.level());
+        is("gate quiet doubles", 20000L, g.quiet());
+        is("gate retry at 36000", 36000L, g.retryAt());
+        is("gate not due at 35999", false, g.due(35999));
+        is("gate due at 36000", true, g.due(36000));
+        g.resume(36000);
+        g.foreign(36500);
+        is("gate third collision level 2", 2, g.level());
+        is("gate quiet 40s", 40000L, g.quiet());
+        is("gate retry at 76500", 76500L, g.retryAt());
+        g.resume(76500);
+        g.foreign(77000);
+        is("gate fourth collision level 3", 3, g.level());
+        is("gate quiet cap 60s", 60000L, g.quiet());
+        g.resume(137000);
+        is("gate level holds while dirty", 3, g.level());
+        is("gate not due while active", false, g.due(150000));
+        is("gate still level 3 at 29.9s", 3, g.level());
+        g.due(167000);
+        is("gate level resets after 30s clean", 0, g.level());
+
+        // 다른 진단기가 1초마다 계속 물으면 조용해질 때까지 한 번도 능동 요청을 보내지 않는다
+        SniffGate h = new SniffGate();
+        h.foreign(1000);
+        boolean early = false;
+        for (long t = 2000; t <= 60000; t += 1000) {
+            h.line(t, true);
+            if (h.due(t)) early = true;
+        }
+        is("gate continuous sniff never due", false, early);
+        is("gate continuous retry at last+10s", 70000L, h.retryAt());
+        is("gate continuous due at 70000", true, h.due(70000));
+
+        // 엿듣기 시작/종료 실패는 능동으로 돌아가고 단계를 올린다
+        SniffGate a = new SniffGate();
+        a.foreign(1000);
+        a.abort(1100);
+        is("gate abort active", false, a.sniffing());
+        is("gate abort raises level", 1, a.level());
+        a.reset();
+        is("gate reset active", false, a.sniffing());
+        is("gate reset level", 0, a.level());
+    }
+
     static String hex(byte[] d) {
         StringBuilder b = new StringBuilder();
         for (byte x : d) b.append(b.length() == 0 ? "" : " ").append(String.format("%02X", x & 255));
@@ -941,6 +1120,7 @@ public class CoreTest {
         maint();
         text();
         stage1();
+        sniff();
         System.out.println(n + " checks, " + bad + " failed");
         if (bad > 0) System.exit(1);
     }

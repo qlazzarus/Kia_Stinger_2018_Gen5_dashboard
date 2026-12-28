@@ -7,7 +7,8 @@
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
 - 현재 릴리스: **v2.1 (versionCode 12)** — [`dashboard.apk`](dashboard.apk)
 - APK SHA-256: `F86620B9115FBEFF58478FABB6C416FB0B0FF26C34AE96E01F3339C038F9019A`
-- CoreTest: **458 checks, 0 failed** (PC 계산 시험) — double-obd 브랜치에서 응답 혼입 시험 8개 추가
+- CoreTest: **533 checks, 0 failed** (PC 계산 시험, double-obd 브랜치 소스 기준) — 응답 혼입·엿듣기(Sniffer)·전환 규칙(SniffGate) 시험 추가
+  (릴리스 APK `dashboard.apk`는 v2.1 그대로이며, ATMA 엿듣기 실행부는 아직 앱에 연결하지 않았습니다)
 
 ## 구성
 
@@ -19,18 +20,20 @@ apps/
 │  ├─ AndroidManifest.xml
 │  ├─ build.ps1               CoreTest + APK 빌드/서명 (Windows PowerShell)
 │  ├─ pctest.ps1              PC 화면 시험 (선택, android-tools/head-unit-fonts 필요)
+│  ├─ replay.ps1              실제 차량 로그(sig_*.csv) 재생 시험 (PC)
 │  ├─ src/                    앱 소스 (Java)
 │  │  └─ com/stinger/dashboard/
-│  │     ├─ core/             Android 비의존 계산 로직 (Items, Model, Obd, Poll, Elm 등)
+│  │     ├─ core/             Android 비의존 계산 로직 (Items, Model, Obd, Poll, Elm, Sniffer, SniffGate 등)
 │  │     └─ *.java            화면·서비스·OBD/USB 연결·기록
-│  ├─ test/CoreTest.java      PC 계산 시험 (448 checks)
+│  ├─ test/CoreTest.java      PC 계산 시험 (533 checks)
+│  ├─ test/LogReplay.java     sig_*.csv OBD 원문 재생 시험
 │  ├─ res/ assets/            리소스, 스팅어 엠블럼, MIT 고지
 │  ├─ pc/ fake/               pctest용 Android 스텁과 가짜 Micom
 │  └─ (out/, signing/)        빌드 산출물·서명 키 — 저장소에 포함하지 않음
 ├─ docs/
 │  ├─ CHANGELOG.md            기능·변경 기록, OBD 요청표, 제약 (상세)
 │  ├─ VEHICLE_TEST.md         실차 로그 검증 결과와 남은 과제
-│  └─ DOUBLE_OBD.md           double-obd 브랜치: 다른 OBD 응답 혼입 대비 파서 보강
+│  └─ DOUBLE_OBD.md           double-obd 브랜치: 응답 혼입 파서 보강, Sniffer/SniffGate, 로그 재생 시험
 └─ sd-card/
    ├─ stinger_log.sh          앱 로그를 SD카드로 자동 복사 (선택)
    ├─ LOG_COPY                빈 파일 — 있을 때만 로그 복사
@@ -138,3 +141,11 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 - 시동 끈 뒤 DTE 0 꼬리값 무효 처리
 - 부스트 게이지 눈금 −0.8~+1.6 bar 조정
 - 남은 과제: 다른 진단기 응답이 섞일 때의 `Elm.parse` 보강은 별도 논의 후 진행
+
+### double-obd 브랜치 추가분 (실험, `main` 미반영)
+
+- `Elm.parse`: 다른 진단기의 멀티프레임 응답 무시, `Poll`: 부정 응답 2회 연속이어야 미지원 처리
+- `Sniffer`: ELM327 ATMA(monitor all) 프레임을 헤더별 ISO-TP로 재조립해 `41 PID` / `62 DID` 응답을 만든다
+- `SniffGate`: 남의 응답 감지 → 엿듣기, 다른 OBD 통신이 10초 끊기면 1회 재시도, 연속 충돌 시 20→40→60초
+- `replay.ps1`: 실제 `sig_*.csv` 로그로 `Elm.parse`/`Model`/`Sniffer`/`SniffGate`를 PC에서 재생 (2026-12-28 로그 17개: 103 checks, 0 failed)
+- 상세: [`docs/DOUBLE_OBD.md`](docs/DOUBLE_OBD.md)
