@@ -1,7 +1,7 @@
 # 실차 로그 검증 결과 (2026-12-28)
 
 대상: 2018 Kia Stinger 2.2 디젤, LGE `koecn` 5세대 내비 (Android 4.2.2)
-앱: v3.4.2 (versionCode 27) · 블루투스 Vgate iCar Pro 2S / USB OBDLink EX (1·2장 실차 데이터는 v2.0 로그 기준)
+앱: v3.4.3 (versionCode 28) · 블루투스 Vgate iCar Pro 2S / USB OBDLink EX (1·2장 실차 데이터는 v2.0 로그 기준)
 
 > 차량 주행 로그 원본(CSV, `sig_*.csv`, `hook.log`, `usb_grant.log`)은 저장소에 포함하지 않습니다.
 > 아래는 로그에서 확인한 사실과 남은 과제만 정리한 것입니다.
@@ -156,6 +156,18 @@
 - **로그 검증**: `sig_20261229.csv` 엿듣기 원문 `22ED03` 219건 재조립에서 d37=2/3/5/6(≈108.4~127.3°C), d38=2/3/6/7/8(≈108.4~136.7°C). `sig_20261229_123013.csv`의 `obd raw`를 `Sniffer`→`Model`에 재생하자 `cat`이 108°C로 표시됐다. `22ED03`은 sniff 중에도 몬스터게이지가 반복 요청하므로 새 요청·하이브리드 폴링 없이 표시된다.
 - **시험**: CoreTest **1159 checks, 0 failed**(v342 6개), 로그 재생 **437 checks, 0 failed**.
 - **실차 미검증**: d37/d38이 각각 어느 촉매/배기 센서인지, 주행 중 실제 촉매 온도와 일치하는지.
+
+## 3-15. v3.4.3 반영 (2026-12-30, OBD 공존 — 상대 감지 시 무송신 고정)
+
+- **시나리오**: 차량 OBD에 내비용·몬스터게이지용 어댑터가 동시 연결. 시동 시 내비가 먼저 연결되어 능동 폴링하고, 몬스터게이지 앱은 약 1분 뒤 켜져 OBD 감시를 시작. 두 앱이 같은 표준 PID(010C 등)를 요청하면 `Elm.parse`의 foreign 플래그가 서지 않아 우리 앱이 계속 송신할 수 있고, 몬스터게이지 RPM이 7·8처럼 깨지는 현상이 관찰됨(사진 증거).
+- **수정**:
+  - `SniffGate`: ACTIVE/CHECK/SNIFF/SILENT 상태. 연결 직후 능동 요청 전 600ms 무송신 엿보기, 능동 중 초기 3분 4초마다·이후 15초마다 600ms 엿보기. 엿보기에서 상대 OBD 요청(`Sniffer.requestLine`) 또는 응답 2줄 이상 감지 시 `SNIFF` 고정(능동 재시도 없음). foreign 감지 시 즉시 `SNIFF`, 엿보기 불가 시 `SILENT`.
+  - `Elm.monitorStart`/`monitorStartRaw`: `ATCFC0`(흐름 제어 끄기)를 거부하면 ATMA를 시작하지 않고 IOException. `ATCFC0` 미수용 어댑터의 FC 간섭 방지.
+  - `SniffRetry`는 고정 엿듣기 안의 ATMA 재시작/7E8 축소에만 사용, 최종 STOP 시에도 능동 복귀 없이 `SILENT`.
+  - `Sniffer.requestLine`: 다른 진단기 OBD 요청 줄(서비스 01~0A/21~23/3E) 판별. `ObdLink.initialListen`, `pollOnce` 주기 check, `sniffOnce` CHECK/SNIFF/SILENT 처리.
+- **로그**: `obd 공존 확인(무송신 600ms): 다른 OBD 없음 → 능동 폴링`, `obd ▲ 공존 엿보기: 다른 OBD 통신 감지 → 엿듣기 고정(무송신)`, `obd ▲ 다른 OBD 응답 감지 → 엿듣기 고정(무송신)`, `... → 무송신 대기`.
+- **시험**: CoreTest **1158 checks, 0 failed**, 로그 재생 **437 checks, 0 failed**(20개 파일). 옛 SniffGate 10초 조용/재시도·백오프 시험은 새 상태 기계 시험으로 교체.
+- **실차 확인 필요**: 시동 후 내비 선연결 → 몬스터게이지 1분 뒤 시작 시 엿보기에서 상대 요청을 잡고 `엿듣기 고정(무송신)`이 찍히는지, 그 뒤 우리 앱 송신이 0회인지, 몬스터게이지 RPM이 깨지지 않는지, `ATCFC0`가 수용되는지. 감지 후에는 냉각수·부스트·순간소모량 등 상대가 요청하지 않는 표준 PID가 빈칸일 수 있음.
 
 ## 3-8. 아래는 v2.0 로그에서 남은 문제 (참고)
 

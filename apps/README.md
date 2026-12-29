@@ -5,9 +5,9 @@
 
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
-- 현재 릴리스: **v3.4.2 (versionCode 27)** — [`dashboard.apk`](dashboard.apk)
-- APK SHA-256: `C053FAB3030F06F18C5A90F425E99A2E2C38A2E5D5D932AF50E0B594BD43DF80`
-- CoreTest: **1159 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·22xx 엿듣기 해독(2201A0 RPM·22ED29 황·22B002 전압/거리·22ED05 크랭크 토크·22ED03 촉매 온도 대체)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV·시동 중 OBD 미연결 60초 종료 시험 포함
+- 현재 릴리스: **v3.4.3 (versionCode 28)** — [`dashboard.apk`](dashboard.apk)
+- APK SHA-256: `071279F485B0AD762DFFF4A4C7619EDF3B4D7862DB76A6F8246CFA60EC775403`
+- CoreTest: **1158 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·22xx 엿듣기 해독(2201A0 RPM·22ED29 황·22B002 전압/거리·22ED05 크랭크 토크·22ED03 촉매 온도 대체)·공존 무송신(ATCFC0 필수·주기 무송신 엿보기·SNIFF 고정)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV·시동 중 OBD 미연결 60초 종료 시험 포함
 - 로그 재생 시험: 실제 `sig_*.csv` 20개 **437 checks, 0 failed** (`app/replay.ps1`; 하루 파일의 재부팅 세션 경계·`STOPPED` 토큰·잘린 로그 처리 포함)
 
 ## ⚠️ 내비 단독 OBD / P-CAN 한계와 MICOM 분석 (2026-12-29)
@@ -111,6 +111,7 @@ SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2
   순환 중 사용자가 페이지를 고르면 즉시 그 페이지로 가고 자동 화면이 꺼집니다. 다른 페이지에서의 10초 유휴 시작은 없고, 시동을 켤 때마다 꺼진 상태로 시작합니다(v2.6). 화면 갱신은 4fps(0.25초)이며 막대는 실제 경과 시간으로 부드럽게 움직입니다.
 - 시동 중 OBD(Bluetooth/USB)가 연결되지 않은 상태가 **60초 연속**이면 앱을 종료합니다(v3.4, 연결되면 리셋·끊기면 다시 60초·시동 OFF면 취소, `DashService`는 `START_NOT_STICKY`).
 - 엿듣기 응답 해독(v3.4.1): `2201A0` d[4:6]÷4 RPM 대체, `22ED29` DPF 황(mg), `22B002` d[5] 계기전압·d[6:9] 누적거리 대체, `22ED05` d[30] 크랭크 토크[추정] Nm. `22B004`는 미확인이라 쓰지 않습니다. `시동 후 연비`/`계기판 평균 연비` 대체 규칙과 OBD 우선 기본 출처는 그대로입니다.
+- OBD 공존(v3.4.3): 차량 OBD에 내비용·몬스터게이지용 어댑터가 함께 있을 때, 연결 직후 600ms 무송신 엿보기(`ATCFC0` 필수)와 주기 엿보기(초기 3분 4초마다, 이후 15초마다)로 상대 OBD 요청을 감지하면 그 연결은 `ATMA` 엿듣기 고정(무송신, 능동 재시도 없음)으로 전환합니다. `ATCFC0` 거부/ATMA 실패 시에는 무송신 대기(`SILENT`)로 남아 상대 RPM 깨짐을 막습니다. 감지 후에는 상대가 요청하지 않는 표준 PID가 빈칸일 수 있습니다.
 - 부팅 훅 최종 정리(2026-12-29, APK 변경 없음): ADB_ON 기능·test 훅·root 프로브·USB OBD helper 제거. 정상 부팅에서는 USB를 전혀 건드리지 않고(`host already ok`), 이전 ADB_ON 잔여 상태만 부팅 초기에 1회 정리합니다. `stinger_log.sh`와 대시보드 앱 설치·실행은 유지합니다. SD에서 `ADB_ON`을 삭제하고 `stinger_hook.sh`를 최종 훅(SHA-256 `68A610CE…`)으로 교체했습니다. 상세는 `docs/CHANGELOG.md` 0w절
 - ADB 직결 진단(2026-12-29, APK 변경 없음): MICOM UART에서 `0x88xx` 0건, `TMU_ASK_CAN_DATA(0x0723)`·`ASK_CAN_DATA(0x8222)` 응답 없음, IVI 서비스에 엔진 OBD 경로 없음. 실차 MICOM은 02.04.21이며 MICO 버전 바이트 `02 04 15`의 `0x15`=21(10진)이라 기존 “02.04.15” 표기는 오류(게이트 분석 자체는 실차 02.04.21 기준 유효). 상세는 `docs/CHANGELOG.md` 0v절
 - 주행 기록 CSV(2초마다, 시동 끄면 저장)는 **하루 한 파일** `drive_yyyyMMdd.csv`에 이어 쓰고(항목이 바뀐 업데이트면 `_2` 새 헤더), 신호 원본 로그도 하루 한 파일 `sig_yyyyMMdd.csv`(8MB 초과 시 `_2`). SD카드 자동 로그 복사(`sd-card/`)
@@ -195,6 +196,12 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
   [`app/assets/NOTICE.txt`](app/assets/NOTICE.txt)와 루트 [`../NOTICE.md`](../NOTICE.md)에 있습니다.
 - Stinger 2.2 디젤 UDS/DID 정의 일부는 **OBDb/Kia-Stinger** (CC BY-SA 4.0, https://github.com/OBDb/Kia-Stinger)를 참고했습니다.
 
+
+## v3.4.3 변경 요약
+
+- **OBD 공존 무송신 고정**: `SniffGate`를 ACTIVE/CHECK/SNIFF/SILENT 상태로 재작성. 연결 직후 600ms `ATMA` 무송신 엿보기(능동 요청 전, `ATCFC0` 필수) → 다른 진단기 OBD 요청(`Sniffer.requestLine`) 또는 응답 2줄 이상 감지 시 그 연결은 `SNIFF` 고정(능동 재시도 없음). 능동 중에는 초기 3분 4초마다·이후 15초마다 600ms 엿보기로, 시동 후 약 1분 뒤 시작하는 몬스터게이지 OBD 감시를 조기에 감지.
+- `Elm.monitorStart`/`monitorStartRaw`는 `ATCFC0` 거부 시 `IOException`으로 ATMA를 시작하지 않음. `ATCFC0`/ATMA 불가 어댑터에서 foreign을 감지하면 `SILENT`(무송신 대기). ATMA가 계속 스스로 멈추면 `SniffRetry`로 재시작/7E8 축소 후 `SILENT`로 남음(능동 복귀 없음).
+- **검증**: CoreTest **1158 checks, 0 failed**, 로그 재생 **437 checks, 0 failed**(20개 파일). 버전 versionCode 28 / versionName 3.4.3, APK SHA-256 `071279F485B0AD762DFFF4A4C7619EDF3B4D7862DB76A6F8246CFA60EC775403`. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0z절, [`docs/DOUBLE_OBD.md`](docs/DOUBLE_OBD.md).
 
 ## v3.4.2 변경 요약
 

@@ -1,7 +1,7 @@
 # 스팅어 대시보드 앱 변경 기록
 
 대상: `apps/app` (원래 로컬 작업 경로: `stinger-dashboard\app`)
-마지막 빌드: v3.4.2 (versionCode 27), 2026-12-30
+마지막 빌드: v3.4.3 (versionCode 28), 2026-12-30
 
 이 문서는 앱 작업 이력과 OBD 요청표·제약을 기록한 것이다(저장소에서는 `apps/docs/CHANGELOG.md`).
 SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-card/README.md), 실차 검증 요약은 [`VEHICLE_TEST.md`](VEHICLE_TEST.md)에 있다.
@@ -389,9 +389,9 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 
 ### 배경(로그로 확인)
 - 12:30:31~12:38:44에는 OBD `010C`가 정상이었다(첫 응답 `0C CC`=818.75 rpm, CSV 790~824 rpm). **12:38:42 `다른 OBD 응답 감지 → 엿듣기(ATMA)`** 후 7EX 필터로 전환.
-- 엿듣기 구간 `obd raw` 1200줄에서 다른 진단기(Cruzplus 동글)의 OBD 요청은 `22ED01` 61회(약 190ms 간격)·`2201A0` 28·`22ED05` 17·`0104` 16·`22E0F1` 11·`22ED03` 6·`22ED94` 5·`22ED27` 4·`22ED29` 4, 7A0 `22B004`·`22C00B`, 7C6 `22B002`뿐이었고 **`010C`(RPM)·`010B`·`0110`·`015E`·`0105` 요청/응답은 0건**이었다.
+- 엿듣기 구간 `obd raw` 1200줄에서 다른 진단기(Cruzplus 동글)의 OBD 요청은 `22ED01` 61회(약 190ms 간격)·`2201A0` 28·`22ED05` 17·`0104` 16·`22E0F1` 11·`22ED03` 6·`22ED94` 5·`22ED27` 4·`22ED29` 4, 7A0 `22B004`·`22C00B`, 7C6 `22B002`뿐이었고 **`010C`(RPM)·`010B`·`0110`·`015E`·`0105` 요청/응답은 0건**이었다. 단, 이는 12:38의 1200줄 캡처에서 관측된 요청일 뿐이며 몬스터게이지가 표준 PID 경로를 쓰지 않는다는 뜻은 아니다(0z절에서 정정).
 - 그래서 12:38:46부터 CSV의 rpm·부스트·소모량·엔진부하가, 12:39:36부터 냉각수가 빈칸이 됐다. `engineAt`은 내비 `0x8610` 발전기 비트로 계속 1이어서 15초 뒤 `noEngineSignal()`이 참이 되고, OBD가 `연결됨 · 엿듣는 중`인데도 "OBD 어댑터가 필요합니다"가 떴다.
-- 몬스터게이지의 rpm은 OBD가 아니라 **OBD 단자의 CAN 버스(EMS11 `0x316`)를 Cruzplus 동글 펌웨어가 직접 읽어** 앱 `.so`의 `translate_hyundai_kia(CANDATA*)`에서 `,rpm:%d`로 바꾸는 값이다. `ATCRA7EX`는 7E0~7EF만 받아 `0x316`을 ELM 단에서 걸러 냈다.
+- **몬스터게이지 RPM 출처 정정(2026-12-30)**: 12-29 12:38 캡처에서 `010C`가 보이지 않아 이 항목이 OBD 단자의 CAN 버스(EMS11 `0x316`)를 Cruzplus 동글 펌웨어가 직접 읽는다고 추정했었다. 그러나 이후 확보한 몬스터게이지 네이티브 번역기(`translateUDS_standard_OBDII`, 표준 Mode 01 PID `0x0C`→RPM)와 서버 supported PID 목록 근거로 보면 **몬스터게이지 RPM은 표준 OBD `010C` 응답 파싱**이다. `0x316`은 이 차 OBD 포트 로그에서 확인되지 않았다(0z절).
 - 엿듣기 중에도 22ED27은 다른 진단기 원문으로 **2.2A / 14.495~14.52V / 5.0°C / SOC 62 / SOH 92 / 90Ah**가 들어와 v3.2 배터리 해독이 재확인됐다.
 
 ### 바꾼 것
@@ -467,7 +467,7 @@ SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(
 12-29 전체 CAN 엿듣기 원문(`sig_20261229.csv`, `sig_20261229_123013.csv`)과 OBDb 정의로 확인한 엿듣기 중 빈칸 항목을 채웠다. 값 51→53개(CSV 59→61열).
 
 ### 엿듣기에서 확인한 응답
-- **`2201A0`(TCM 7E1→7E9, 39B)**: d[4:6] BE16÷4 = RPM [검증: 12:30:33 `0C D0`=820.0 rpm, 같은 시각 `010C` `0C C6`=817.5 rpm; 13:51 `0C D8`=822.0 rpm — 1~2초 안에 일치]. OBDb `STINGER_RPM_7E1`과 같은 자리·식이다. 12:38 엿듣기에서 몬스터게이지는 `010C`를 묻지 않고 `2201A0`만 요청했다. `Items.rpm`에 010C 다음, 0x316 앞 대체 출처로 추가했고, `Model.none`은 이 자리의 `d[4:6]=0000`을 값 없음으로 본다(빈 응답이 0 rpm으로 보이지 않게).
+- **`2201A0`(TCM 7E1→7E9, 39B)**: d[4:6] BE16÷4 = RPM [검증: 12:30:33 `0C D0`=820.0 rpm, 같은 시각 `010C` `0C C6`=817.5 rpm; 13:51 `0C D8`=822.0 rpm — 1~2초 안에 일치]. OBDb `STINGER_RPM_7E1`과 같은 자리·식이다. 12:38 엿듣기 캡처에서는 `010C` 요청이 관측되지 않고 `2201A0`만 보였다(몬스터게이지 전체 요청 집합은 아님 — 0z절). `Items.rpm`에 010C 다음, 0x316 앞 대체 출처로 추가했고, `Model.none`은 이 자리의 `d[4:6]=0000`을 값 없음으로 본다(빈 응답이 0 rpm으로 보이지 않게).
 - **`22ED29`(ECM 7E0→7E8, 12B)**: d[0:2] BE16×0.15259 mg = DPF 총 황(Sulfur) 질량 [검증: OBDb `STINGER_DPF_TOT_SULFUR_MASS`(len 16, bias 없음)와 12:30 `07 D2`=305.485 mg, 13:51 `07 D5`=305.943 mg 일치]. OBD 요청표에 60초로 넣고 `sulfur`("DPF 황", mg) 항목을 추가했다.
 - **`22B002`(7C6→7CE, 12B)**: 기존 연료잔량 d[4]×0.5 L에 더해 d[5]÷12.8 V = 계기 클러스터 전압, d[6:9] BE24 = 누적 거리(km) [검증: 12:30 `75 B4 03 40 65` → 58.5 L·14.0625 V·213093 km, 13:51 `75 B5` → 14.1406 V, 계기판 213093 km와 일치]. `bv`의 22ED27/0142 다음 대체 출처, `odo`의 0x5D7/0x84ED 다음 대체 출처로 넣었다.
 - **`22ED05`(ECM 7E0→7E8, 33B)**: OBDb의 i30·K5·Sportage 등 현대/기아 signalset은 `Gear(bit176)`+`Crankshaft torque(bit240, 8bit×600/255 Nm)`로 정의하지만 **스팅어 signalset에는 없다** [추정]. 실차 22ED05는 변동 바이트가 d4·d27·d30·d31뿐이고 d30=6→14.1 Nm, 7→16.5 Nm(12:30·13:51), d31=d30+12~13, d30↔d31 r≈0.97이었다. d30을 `ctq`("크랭크 토크", Nm)로 추가하고 30초 요청에 넣었다. d4/d27/d31과 Gear 자리는 뜻을 확정하지 않아 쓰지 않는다. 신호 확인 '엔진' 그룹이 2열×5줄로 꽉 차 있어 `ctq`는 '주행' 그룹 끝에 둔다.
@@ -488,6 +488,22 @@ SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(
 - **시험**: CoreTest **1159 checks, 0 failed**(v342 6개: 22ED03 d37 대체, 013C 무효 시 대체, 013C 유효 시 우선, d38 직접 계산, 두 출처 존재), 로그 재생 **437 checks, 0 failed**.
 - **버전**: versionCode 27 / versionName 3.4.2. APK SHA-256 `C053FAB3030F06F18C5A90F425E99A2E2C38A2E5D5D932AF50E0B594BD43DF80`. 로컬 `dashboard.apk`, `E:\dashboard.apk`에 넣었다(이전 E: v3.4.1 파일은 임시 `dashboard-v3.4.1-E-backup.apk`로 백업). 부팅 훅·로그 스크립트 변경 없음(최종 훅 SHA-256 `68A610CE…` 그대로).
 - **실차 확인 필요**: d37/d38이 각각 어느 촉매/배기 센서인지, 주행 중 온도가 실제 촉매 온도 범위와 맞는지는 추가 주행 로그로 확인.
+
+## 0z. v3.4.3 변경 (versionCode 28, 2026-12-30 OBD 공존 — 상대 감지 시 무송신 고정)
+
+- **사건/근거**: 차량 OBD에는 내비용 어댑터와 몬스터게이지용 어댑터가 동시에 연결돼 있다. 시동 시 내비가 먼저 연결돼 능동 폴링을 시작하고, 몬스터게이지 앱은 약 1분 뒤 켜져 OBD 감시를 시작한다. 두 앱이 같은 표준 PID(`010C` 등)를 요청하면 우리 `Elm.parse`의 foreign 플래그가 서지 않아 우리 앱이 계속 송신할 수 있고, 이때 몬스터게이지 RPM이 7·8 같은 값으로 깨지는 현상이 관찰됐다. 몬스터게이지 네이티브 번역기(`translateUDS_standard_OBDII`: Mode 01 PID `0x0C`→RPM, `0x05`→냉각수 등)와 supported PID 목록 근거로 몬스터게이지가 표준 PID도 직접 요청한다는 점을 확인해, 0r의 “0x316 RPM” 추정을 정정했다. 12-29 `obd raw` 캡처에서 표준 PID는 `0104`만 관측됐고 0105·010C·010B·0110 등은 그 캡처에 없었지만, 이는 캡처 시점의 프로파일/타이밍 문제로 본다.
+- **공존 규칙(`SniffGate` 재작성, 상태 ACTIVE/CHECK/SNIFF/SILENT)**:
+  - **연결 직후 600ms 무송신 엿보기**: 능동 `probe`/첫 요청 전에 `ATCFC0`(흐름 제어 끄기)를 반드시 성공시킨 뒤 `ATMA`로 엿본다. 다른 진단기 OBD 요청(`Sniffer.requestLine`) 또는 OBD 응답 2줄 이상이 보이면 그 연결은 **SNIFF 고정(무송신)** — 능동 요청을 다시 보내지 않는다.
+  - **주기 엿보기**: 시동/연결 직후 3분 동안은 4초마다 600ms, 이후 15초마다 600ms ATMA로 엿본다. 몬스터게이지 앱이 시동 후 약 1분 뒤 시작하는 시나리오를 초기 3분의 촘촘한 엿보기로 덮는다. 엿보기에서 상대 요청을 잡으면 즉시 SNIFF 고정.
+  - **능동 응답 foreign 감지**: 다른 진단기 응답이 섞이면 즉시 SNIFF 고정(기존과 달리 10초 조용/능동 재시도 없음).
+  - **`ATCFC0` 필수(`Elm.monitorStart`)**: `ATCFC0`를 거부하는 어댑터는 ATMA에서도 FC를 보낼 수 있으므로 ATMA를 아예 시작하지 않는다. 이 경우 공존 엿보기를 끄고 능동 모드로 동작하되, 능동 응답에서 foreign을 감지하면 **SILENT(무송신 대기)**로 바꿔 송신을 멈춘다.
+  - **ATMA가 스스로 멈출 때**: `SniffRetry`가 1초/3초 뒤 재시작 → 3번째에 `7E8`로 좁힘 → 그래도 반복되면 SNIFF를 포기하되 능동으로 돌아가지 않고 **SILENT 무송신 대기**로 남는다.
+  - **감지 후 동작**: SNIFF/SILENT에서는 재연결·시동 OFF 전까지 우리 앱이 OBD CAN 프레임을 보내지 않는다. 대신 엿듣기로 들어오는 값(RPM `2201A0`/`010C`, 22xx 등)만 표시한다. 냉각수·부스트·순간소모량 등 상대가 묻지 않는 표준 PID는 그 연결 동안 빈칸일 수 있고, 능동으로 돌아가려면 앱 재시작/연결 재선택/재시동이 필요하다.
+  - **로그**: `obd 공존 확인(무송신 600ms): 다른 OBD 없음 → 능동 폴링`, `obd ▲ 공존 엿보기: 다른 OBD 통신 감지 → 엿듣기 고정(무송신)`, `obd ▲ 다른 OBD 응답 감지 → 엿듣기 고정(무송신)`, `obd ▲ ... → 무송신 대기`. 상태 문구는 `연결됨 · 엿듣는 중(ATMA ALL)` / `연결됨 · 공존 대기(무송신)`.
+- **구현**: `SniffGate`에서 10초 조용/20·40·60초 백오프/능동 재시도 규칙을 제거하고 위 상태 기계로 교체했다. `Sniffer.requestLine()`이 다른 진단기의 OBD 요청 줄(서비스 01~0A/21~23/3E)을 구분한다. `Elm.monitorStart`/`monitorStartRaw`는 `ATCFC0` 거부 시 `IOException`으로 ATMA를 막는다. `ObdLink`는 연결 직후 `initialListen`, 능동 중 주기 `checkDue`, SNIFF 고정 후 `sniffOnce`, 실패 시 `silent`를 실행한다. `SniffRetry`는 고정 엿듣기 안의 ATMA 재시작에만 쓴다.
+- **시험**: CoreTest **1158 checks, 0 failed** (SniffGate 초기/주기 엿보기·활동 감지 고정·초기 3분 후 15초 주기·`requestLine` 요청/응답 구분·`ATCFC0` 거부 시 ATMA 미전송 등 추가·갱신), 로그 재생 **437 checks, 0 failed** (20개 파일, 게이트 시뮬레이션은 “SNIFF 고정, 능동 재시도 없음”으로 갱신).
+- **버전**: versionCode 28 / versionName 3.4.3. APK SHA-256 `071279F485B0AD762DFFF4A4C7619EDF3B4D7862DB76A6F8246CFA60EC775403`. 로컬 `dashboard.apk`, `E:\dashboard.apk`에 넣었다(이전 E: v3.4.2 파일은 임시 `dashboard-v3.4.2-E-backup.apk`로 백업). 부팅 훅·로그 스크립트 변경 없음(최종 훅 SHA-256 `68A610CE…` 그대로).
+- **실차 확인 필요**: 시동 직후 내비 선연결 → 몬스터게이지 1분 뒤 시작 시 ① 엿보기 창에서 상대 요청을 잡고 `엿듣기 고정(무송신)` 로그가 남는지 ② 그 뒤 우리 앱 `obd rx`/요청이 0회인지 ③ 몬스터게이지 RPM이 7·8로 깨지지 않는지 ④ `ATCFC0` 수용 여부(`ATCFC0/ATMA 불가` 로그가 없는지). ①~④가 확인되면 공존 안정. 만약 ATCFC0 거부로 능동 모드에 남으면 같은 PID 충돌 위험은 남으므로 어댑터 교체가 필요하다.
 
 ## 1. 무엇을 바꿨나 (요약)
 
@@ -714,12 +730,12 @@ SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(
 ## 4. 빌드 결과
 
 - 명령: `powershell -ExecutionPolicy Bypass -File app\build.ps1`
-- CoreTest: **1159 checks, 0 failed** (v3.4.1 1153 checks), 로그 재생(`replay.ps1`): **437 checks, 0 failed** (20개 파일; 세션 재시작·`STOPPED` 처리 포함)
+- CoreTest: **1158 checks, 0 failed** (v3.4.2 1159 checks에서 옛 SniffGate 재시도 시험을 새 공존 시험으로 교체), 로그 재생(`replay.ps1`): **437 checks, 0 failed** (20개 파일; 세션 재시작·`STOPPED` 처리 포함)
 - APK: `stinger-dashboard/dashboard.apk` (= `app/out/dashboard.apk`)
-- 버전: versionCode 27, versionName 3.4.2, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
-- SHA-256: `C053FAB3030F06F18C5A90F425E99A2E2C38A2E5D5D932AF50E0B594BD43DF80`
+- 버전: versionCode 28, versionName 3.4.3, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
+- SHA-256: `071279F485B0AD762DFFF4A4C7619EDF3B4D7862DB76A6F8246CFA60EC775403`
 - 빌드마다 SHA-256이 달라진다(두 빌드를 풀어 비교: `classes.dex`·`MANIFEST.MF`·`.SF`·`.RSA` 바이트는 같고 zip 항목 시각만 다름). 해시는 최종 파일 기준으로 적는다.
-- `E:\dashboard.apk`(SD카드)에 v3.4.2를 넣었다(이전 v3.4.1 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.4.1-E-backup.apk`로 백업). `E:\stinger_log.sh`는 v3.3 그대로이고 최종 `E:\stinger_hook.sh`(SHA-256 `68A610CE…`)도 변경 없음. GitHub `main`·`double-obd`에 v3.4.2를 올렸다.
+- `E:\dashboard.apk`(SD카드)에 v3.4.3을 넣었다(이전 v3.4.2 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.4.2-E-backup.apk`로 백업). `E:\stinger_log.sh`는 v3.3 그대로이고 최종 `E:\stinger_hook.sh`(SHA-256 `68A610CE…`)도 변경 없음. GitHub `main`·`double-obd`에 v3.4.3을 올렸다.
 - `pctest.ps1`은 블루투스·USB 가짜 클래스가 없어 컴파일되지 않는다. `build.ps1`은 CoreTest와 APK 빌드만 한다.
 
 ---

@@ -166,8 +166,10 @@ public final class Elm {
      *  돌려주는 값은 실제로 걸린 필터("ALL", "7EX", "7E8")다. */
     public String monitorStart(boolean narrow) throws IOException {
         drain();
-        // 다른 진단기의 멀티프레임 통신에 우리가 흐름 제어를 보내지 않게 한다
-        if (ok("ATCFC0")) fcOff = true;
+        // 다른 진단기의 멀티프레임 통신에 우리가 흐름 제어(FC)를 보내지 않게 한다.
+        // ATCFC0를 받아들이지 않는 어댑터는 ATMA에서도 FC를 보낼 수 있으므로 엿듣기 자체를 하지 않는다.
+        if (!ok("ATCFC0")) throw new IOException("ATCFC0 거부: 공존 엿듣기 불가");
+        fcOff = true;
         hdr = -1;
         fcSet = false;
         String filter = null;
@@ -190,7 +192,8 @@ public final class Elm {
     /** 진단용: 지정한 응답 헤더 하나(예 7A8, 7CE)만 받아 ATMA로 엿듣는다. */
     public String monitorStartRaw(String id) throws IOException {
         drain();
-        if (ok("ATCFC0")) fcOff = true;
+        if (!ok("ATCFC0")) throw new IOException("ATCFC0 거부: 공존 엿듣기 불가");
+        fcOff = true;
         hdr = -1;
         fcSet = false;
         if (!ok("ATCRA" + id)) throw new IOException("수신 필터 " + id + "를 받아들이지 않음");

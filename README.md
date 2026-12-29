@@ -81,7 +81,7 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 - 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/ADB.md`](docs/ADB.md).
 
 ### 3. 대시보드 앱 (apps/)
-- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v3.4.2(versionCode 27) 릴리스 APK 포함.
+- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v3.4.3(versionCode 28) 릴리스 APK 포함.
 - 블루투스 ELM327(classic SPP)과 USB OBDLink EX(FTDI, Android 4.2.2 사용자 공간 USB-시리얼 드라이버)를 직접 읽습니다.
   - USB 권한 창이 없는 이 내비에서 루트 부팅 훅의 `UsbGrant`가 LGE `IUsbManager.getDeviceList(Bundle)`로 권한을 부여했으나, 최종 SD 훅(0w절)에서는 제거했습니다.
 - 표시 값 53개: RPM·속도·기어/락업·크랭크 토크(22ED05, [추정])·부스트(`010B` MAP − `0133` 대기압)·MAF(`0110`)·냉각수·미션오일·엔진 오일·소모량/연비(시동 후 연비·계기판 평균 연비 분리)·DPF 잔량/황(22ED29)/온도/차압/재생 판정·TPMS 4바퀴·배터리·외기온·드라이브 모드·엔진 표준 PID 10개 등.
@@ -96,6 +96,7 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 - v3.4: 시동 중 Bluetooth/USB OBD 미연결이 60초 연속이면 앱 종료(연결 리셋, 끊김 60초, 시동 OFF 취소), `DashService` `START_NOT_STICKY` — CoreTest 1131 checks, 로그 재생 248 checks.
 - v3.4.1: 엿듣기 응답 해독 — `2201A0` d[4:6]÷4 RPM 대체, `22ED29` DPF 황, `22B002` 계기전압·누적거리 대체, `22ED05` 크랭크 토크[추정] — 값 51→53개·CSV 59→61열, `22B004` 미해석 — CoreTest 1153 checks, 로그 재생 437 checks(20개 파일).
 - v3.4.2: 촉매 온도(`013C`가 `01 8E`로 무효) 대체로 `22ED03` d[37]/d[38] ×4.7098+99 °C 매핑 — sniff 중에도 이미 들어오는 22ED03으로 표시(108~137°C) — CoreTest 1159 checks, 로그 재생 437 checks.
+- v3.4.3: OBD 공존 — 연결 직후 600ms·주기 무송신 엿보기(`ATCFC0` 필수)로 다른 진단기 요청 감지 시 그 연결은 엿듣기 고정(능동 재시도 없음), 불가 시 무송신 대기 — CoreTest 1158 checks, 로그 재생 437 checks(20개 파일).
 - 부팅 훅 최종 정리(APK 변경 없음): ADB_ON 기능·test 훅·root 프로브·USB OBD helper 제거. 정상 부팅은 USB를 건드리지 않고(`host already ok`), 이전 ADB_ON 잔여 상태만 부팅 초기에 1회 정리합니다. `stinger_log.sh`와 앱 설치·실행은 유지. SD `ADB_ON` 삭제, 최종 훅 SHA-256 `68A610CE…`.
 - ADB 직결 진단(2026-12-29): 내비 MICOM UART에서 `0x88xx` 없음, `TMU_ASK_CAN_DATA(0x0723)`·`ASK_CAN_DATA(0x8222)` 무응답, IVI 서비스에 엔진 OBD 경로 없음. 실차 MICOM 02.04.21(버전 바이트 `02 04 15`의 `0x15`=21) 표기 정정, 게이트 분석은 실차 02.04.21 기준 유효.
 - 자세한 기능·요청 타임테이블·빌드/설치·실차 검증·화면 상태는 [`apps/README.md`](apps/README.md), [`apps/docs/CHANGELOG.md`](apps/docs/CHANGELOG.md) 6절, [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md).
@@ -120,6 +121,7 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 - 앱 v3.4: 시동 중 OBD 미연결 60초 자동 종료(B안), 종료 시 저장·서비스/액티비티/프로세스 종료 — CoreTest 1131 checks, 로그 재생 248 checks; 실차 동작 확인 필요
 - 앱 v3.4.1: 엿듣기 2201A0 RPM·22ED29 DPF 황·22B002 계기전압/누적거리·22ED05 크랭크 토크[추정] 해독 — CoreTest 1153 checks, 로그 재생 437 checks(20개 파일); 22ED05 스케일·주행 중 2201A0 대조는 추가 실차 확인 필요
 - 앱 v3.4.2: 촉매 온도 22ED03 d[37]/d[38] 대체 매핑, sniff·능동 모드 표시 — CoreTest 1159 checks, 로그 재생 437 checks; d37/d38 센서 의미·실차 온도 일치는 추가 확인 필요
+- 앱 v3.4.3: OBD 공존 무송신 고정(초기·주기 엿보기, ATCFC0 필수, 재시도 제거) — CoreTest 1158 checks, 로그 재생 437 checks; 시동 후 1분 뒤 몬스터게이지 시작 시 전환·무송신·RPM 정상 실차 확인 필요
 - 부팅 훅: ADB_ON/test/root probe 제거, 정상 부팅은 USB를 건드리지 않음(`host already ok`), 이전 ADB_ON 잔여 상태만 1회 정리 — CarPlay·Bluetooth OBD 실차 확인 필요
 - ADB 직결 진단: MICOM UART `0x88xx` 0건, `0x0723`/`0x8222` 무응답, IVI 서비스 엔진 OBD API 없음; MICOM 02.04.21 표기 정정
 - 상세 수치: [`VALIDATION.json`](VALIDATION.json), [`rom/build/MANIFEST_V1.json`](rom/build/MANIFEST_V1.json)

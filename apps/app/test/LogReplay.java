@@ -252,22 +252,12 @@ public class LogReplay {
     /** 로그에 남은 다른 진단기 흔적 시각만으로 SniffGate 전환을 따라가 본다(참고용). */
     static void simulateGate(String name, List<Long> at) {
         if (at.isEmpty()) return;
-        SniffGate g = new SniffGate();
-        int resumed = 0;
         long first = at.get(0);
-        for (int i = 0; i < at.size(); i++) {
-            long t = at.get(i);
-            if (g.sniffing() && g.due(t)) {
-                g.resume(g.retryAt());
-                resumed++;
-            }
-            if (!g.sniffing()) g.foreign(t);
-            else g.line(t, true);
-        }
-        long last = g.lastObdAt();
+        SniffGate g = new SniffGate();
+        g.foreign(first);
         System.out.println(String.format(Locale.US,
-            "  %-32s foreign evidence %d msgs, %d..%d ms; sniff from %d, level %d, retry due %d (+%d ms after last evidence), mid-retries %d",
-            name, at.size(), first, at.get(at.size() - 1), g.sniffAt(), g.level(), g.retryAt(), g.retryAt() - last, resumed));
+            "  %-32s foreign evidence %d msgs, %d..%d ms; sniff locked from %d (no active retry)",
+            name, at.size(), first, at.get(at.size() - 1), g.sniffAt()));
     }
     static boolean logClipped(Rec r) {
         return r.raw.length() >= ("probe".equals(r.kind) ? 117 : 217);

@@ -155,6 +155,29 @@ public final class Sniffer {
         return id == 0x316 || id == 0x329 || id == 0x492;
     }
 
+    /** 다른 진단기가 보낸 OBD 요청 줄인지(능동 무송신 엿보기에서 상대 감지용). 응답·흐름 제어·이어짐은 false. */
+    public static boolean requestLine(String line) {
+        Frame f = parse(line);
+        if (f == null || f.d.length == 0 || !isObdHeader(f.hdr)) return false;
+        int p = f.d[0] & 255, type = p >> 4, off;
+        if (type == 0) {
+            int len = p & 15;
+            if (len <= 0 || len > 7 || len > f.d.length - 1) return false;
+            off = 1;
+        } else if (type == 1) {
+            if (f.d.length < 8) return false;
+            int len = ((p & 15) << 8) | (f.d[1] & 255);
+            if (len < 8) return false;
+            off = 2;
+        } else {
+            return false;
+        }
+        if (off >= f.d.length) return false;
+        int b = f.d[off] & 255;
+        // 요청 서비스: 01~0A, 21~23(UDS), 3E(TesterPresent). 응답(41~4A/62/63/7F)과 구분한다.
+        return b >= 0x01 && b <= 0x0a || b >= 0x21 && b <= 0x23 || b == 0x3e;
+    }
+
     /** 이미 서비스·번호를 뺀 응답 데이터가 OBD 양성/부정 응답 모양인지(Elm.parse가 남의 단일 응답을 표시할 때). */
     public static boolean obdPayload(byte[] m) {
         if (m == null || m.length == 0) return false;

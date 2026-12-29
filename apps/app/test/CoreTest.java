@@ -816,17 +816,20 @@ public class CoreTest {
         is("sniff 9 byte rejected", null, new Sniffer().feed("7E8 09 41 0C 1F 40 00 00 00 00 00", 1000));
         is("sniff 7 byte single accepted", 0x1000C, new Sniffer().feed("7E8 07 41 0C 1F 40 00 00 00", 1000) == null ? null : Integer.valueOf(0x1000C));
 
-        // 5) SniffGate: foreign가 올린 충돌을 abort가 또 올리지 않는다; sniffing 중 재호출은 level 유지
+        // 5) SniffGate(v3.4.3): foreign/엿보기 활동은 엿듣기 고정, 재시도 없음, reset만 능동 복귀
         SniffGate g = new SniffGate();
-        g.foreign(1000); g.resume(2000);
-        g.foreign(3000);
-        is("gate bump once", 1, g.level());
-        g.abort(3100);
-        is("gate abort no double bump", 1, g.level());
-        g.foreign(3200);   // abort 뒤 HOLD 안
-        is("gate reentry bump", 2, g.level());
-        g.foreign(3300);   // 이미 sniffing
-        is("gate foreign while sniffing keeps level", 2, g.level());
+        is("gate starts active", SniffGate.ACTIVE, g.state());
+        g.foreign(1000);
+        is("gate foreign locks sniff", true, g.sniffing());
+        is("gate foreign sniffAt", 1000L, g.sniffAt());
+        g.foreign(2000);
+        is("gate foreign after sniff ignored", 1000L, g.sniffAt());
+        is("gate locked never checkDue", false, g.checkDue(999999));
+        g.silence();
+        is("gate silent", true, g.silent());
+        is("gate silent not sniff", false, g.sniffing());
+        g.reset();
+        is("gate reset active", SniffGate.ACTIVE, g.state());
 
         // 6) RpmTone 시간 역행 600초에도 avg가 NaN이 되지 않는다(NaN이면 다음 상승을 NONE으로 놓친다)
         RpmTone rt = new RpmTone();
@@ -1305,6 +1308,20 @@ public class CoreTest {
             threw = true;
         }
         is("no filter, no ATMA", true, threw && ff.log.indexOf("ATMA") < 0 && !em.monitoring());
+
+        // v3.4.3: ATCFC0 를 거부하면 ATMA에서 FC를 보낼 수 있으므로 엿듣기 자체를 시작하지 않는다
+        FakeElm cf = new FakeElm();
+        cf.rejected.add("ATCFC0");
+        em = new Elm(cf, silent());
+        boolean cfcThrew = false;
+        try {
+            em.monitorStart(false);
+        } catch (java.io.IOException x) {
+            cfcThrew = true;
+        }
+        is("ATCFC0 rejected throws", true, cfcThrew);
+        is("ATCFC0 rejected no ATMA", true, cf.log.indexOf("ATMA") < 0);
+        is("ATCFC0 rejected not monitoring", false, em.monitoring());
     }
 
     static Elm.Log silent() {
@@ -1499,66 +1516,48 @@ public class CoreTest {
         is("sniff interleaved contains dpf", true, got.contains(Obd.DPF));
         is("sniff interleaved contains atf", true, got.contains(Obd.ATF));
 
-        // ---- SniffGate: 능동 ↔ 엿듣기 전환과 10초 조용함/백오프
+        // ---- SniffGate v3.4.3: 시작/주기 무송신 엿보기와 고정 엿듣기(재시도 없음)
         SniffGate g = new SniffGate();
-        is("gate starts active", false, g.sniffing());
-        is("gate quiet base", 10000L, g.quiet());
-        is("gate active not due", false, g.due(100000));
-        g.foreign(1000);
-        is("gate enters sniff", true, g.sniffing());
-        is("gate first collision level 0", 0, g.level());
-        is("gate retry after 10s quiet", 11000L, g.retryAt());
-        is("gate not due at 10999", false, g.due(10999));
-        g.line(4000, true);
-        is("gate obd line pushes retry", 14000L, g.retryAt());
-        g.line(9500, false);
-        is("gate non-obd line ignored", 14000L, g.retryAt());
-        is("gate due at 14000", true, g.due(14000));
-        g.resume(14000);
-        is("gate active after retry", false, g.sniffing());
-        g.foreign(16000);
-        is("gate second collision level 1", 1, g.level());
-        is("gate quiet doubles", 20000L, g.quiet());
-        is("gate retry at 36000", 36000L, g.retryAt());
-        is("gate not due at 35999", false, g.due(35999));
-        is("gate due at 36000", true, g.due(36000));
-        g.resume(36000);
-        g.foreign(36500);
-        is("gate third collision level 2", 2, g.level());
-        is("gate quiet 40s", 40000L, g.quiet());
-        is("gate retry at 76500", 76500L, g.retryAt());
-        g.resume(76500);
-        g.foreign(77000);
-        is("gate fourth collision level 3", 3, g.level());
-        is("gate quiet cap 60s", 60000L, g.quiet());
-        g.resume(137000);
-        is("gate level holds while dirty", 3, g.level());
-        is("gate not due while active", false, g.due(150000));
-        is("gate still level 3 at 29.9s", 3, g.level());
-        g.due(167000);
-        is("gate level resets after 30s clean", 0, g.level());
-
-        // 다른 진단기가 1초마다 계속 물으면 조용해질 때까지 한 번도 능동 요청을 보내지 않는다
-        SniffGate h = new SniffGate();
-        h.foreign(1000);
-        boolean early = false;
-        for (long t = 2000; t <= 60000; t += 1000) {
-            h.line(t, true);
-            if (h.due(t)) early = true;
-        }
-        is("gate continuous sniff never due", false, early);
-        is("gate continuous retry at last+10s", 70000L, h.retryAt());
-        is("gate continuous due at 70000", true, h.due(70000));
-
-        // 엿듣기 시작/종료 실패는 능동으로 돌아가고 단계를 올린다
-        SniffGate a = new SniffGate();
-        a.foreign(1000);
-        a.abort(1100);
-        is("gate abort active", false, a.sniffing());
-        is("gate abort raises level", 1, a.level());
-        a.reset();
-        is("gate reset active", false, a.sniffing());
-        is("gate reset level", 0, a.level());
+        g.beginCheck(1000);
+        is("gate initial check", true, g.checking());
+        is("gate check until", 1000 + SniffGate.CHECK_MS, g.checkUntil());
+        is("gate checking not checkDue", false, g.checkDue(1000 + SniffGate.CHECK_MS));
+        g.checkDone(1000 + SniffGate.CHECK_MS);
+        is("gate active after empty check", SniffGate.ACTIVE, g.state());
+        is("gate early next check", 1000 + SniffGate.CHECK_MS + SniffGate.EARLY_EVERY_MS, g.nextCheckAt());
+        is("gate early not due", false, g.checkDue(1000 + SniffGate.CHECK_MS + SniffGate.EARLY_EVERY_MS - 1));
+        is("gate early due", true, g.checkDue(1000 + SniffGate.CHECK_MS + SniffGate.EARLY_EVERY_MS));
+        long t2 = 1000 + SniffGate.CHECK_MS + SniffGate.EARLY_EVERY_MS;
+        g.beginCheck(t2);
+        is("gate check activity switches", true, g.checkActivity(t2 + 10));
+        is("gate check activity sniffing", true, g.sniffing());
+        is("gate check activity sniffAt", t2 + 10, g.sniffAt());
+        g.checkDone(t2 + SniffGate.CHECK_MS); // ignored after lock
+        is("gate sniff stays after checkDone", true, g.sniffing());
+        is("gate sniff never checkDue", false, g.checkDue(999999));
+        // 초기 3분이 지나면 엿보기 주기가 15초로 늘어난다
+        SniffGate e2 = new SniffGate();
+        e2.beginCheck(500000);
+        e2.checkDone(500000 + SniffGate.CHECK_MS);
+        e2.beginCheck(e2.nextCheckAt());
+        long lateDone = 500000 + SniffGate.EARLY_MS;
+        e2.checkDone(lateDone);
+        is("gate late interval", SniffGate.EVERY_MS, e2.nextCheckAt() - lateDone);
+        // 엿보기 중 응답 2줄은 다른 진단기로 보고, 1줄(늦게 온 우리 응답)은 무시하는 것은 checkLine 쪽 규칙
+        SniffGate z = new SniffGate();
+        is("gate checkActivity from active false", false, z.checkActivity(100));
+        z.beginCheck(100);
+        is("gate checkActivity from check true", true, z.checkActivity(200));
+        is("gate checkActivity second false", false, z.checkActivity(300));
+        // 다른 진단기 요청 줄 판별: 요청만 true, 응답·이어짐·일반 CAN은 false
+        is("req 7E0 010C", true, Sniffer.requestLine("7E002010C"));
+        is("req 7E0 22ED01", true, Sniffer.requestLine("7E00322ED01"));
+        is("req spaced 0105", true, Sniffer.requestLine("7E0 02 01 05"));
+        is("req 7E1 2201A0", true, Sniffer.requestLine("7E1032201A0"));
+        is("resp 010C false", false, Sniffer.requestLine("7E804410C0C5E"));
+        is("resp first frame false", false, Sniffer.requestLine("7E8102562ED01FFFF7E"));
+        is("resp continuation false", false, Sniffer.requestLine("7E821F8001A37298E49"));
+        is("req CAN false", false, Sniffer.requestLine("316051B580C00000000"));
     }
 
     static String hex(byte[] d) {
@@ -2122,7 +2121,7 @@ public class CoreTest {
         sm.frame(Obd.TURBO, b("00"), 1000);
         eq("v32 turbo 1byte none", Double.NaN, sm.shown("turbo"));
 
-        // 진단용 원문 기록 보조: OBD 헤더 판별, TPMS 22C00B 스니퍼 재조립, gate hold
+        // 진단용 원문 기록 보조: OBD 헤더 판별, TPMS 22C00B 스니퍼 재조립
         is("v32 isObdLine 7A8", true, Sniffer.isObdLine("7A8102062C00BFFFFFF"));
         is("v32 isObdLine 7CE", true, Sniffer.isObdLine("7CE 03 62 B0 02 00 00 00 00"));
         is("v32 isObdLine car can", false, Sniffer.isObdLine("545 06 41 0C 1F 40 00 00"));
@@ -2135,9 +2134,8 @@ public class CoreTest {
         is("v32 sniff 22C00B len", 29, mm == null ? -1 : mm.d.length);
         SniffGate hg = new SniffGate();
         hg.foreign(1000);
-        hg.hold(9000);
-        is("v32 gate hold not yet", false, hg.due(18999));
-        is("v32 gate hold due", true, hg.due(19000));
+        is("v32 gate foreign locks sniff", true, hg.sniffing());
+        is("v32 gate locked no retry", false, hg.checkDue(100000));
 
         // format 6(v3.1)의 손대지 않은 22ED27 기본 설정은 format 7에서 새 자리로 옮긴다.
         Model v6 = new Model();
