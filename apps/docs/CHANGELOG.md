@@ -6,6 +6,7 @@
 이 문서는 앱 작업 이력과 OBD 요청표·제약을 기록한 것이다(저장소에서는 `apps/docs/CHANGELOG.md`).
 SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-card/README.md), 실차 검증 요약은 [`VEHICLE_TEST.md`](VEHICLE_TEST.md)에 있다.
 화면 그림과 v3.0 화면 상태는 6절에 정리했다.
+항목별 정상 모드/sniff 모드 PID 표는 [`apps/docs/SNIFF_PIDS.md`](SNIFF_PIDS.md)에 정리했다.
 
 ---
 
