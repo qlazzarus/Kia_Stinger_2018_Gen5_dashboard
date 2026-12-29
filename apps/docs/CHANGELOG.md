@@ -421,7 +421,7 @@ B안으로 확정한 기능이다. 시동이 켜져 있는 동안 OBD(Bluetooth/
 - **버전**: versionCode 25 / versionName 3.4. APK SHA-256 `EAE3B2BC9A9506551B8BDB63347DFB626C2625424691BDDE6388CF5CF8E16E7B`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.3 E: 파일은 임시 `dashboard-v3.3-E-backup.apk`). GitHub `main`·`double-obd`에 v3.4를 올렸다.
 - **실차 확인 필요**: 시동 ON 후 60초 무연결 종료, 주행 중 연결 해제 60초 종료, 재연결 리셋, 종료 뒤 액티비티·플로팅 창·서비스·프로세스가 남지 않는지, 다음 부팅에서 다시 실행되는지.
 
-> 2026-12-29 추가: 부팅 훅의 불필요한 두 번째 `setusbmode host`가 CarPlay USB 연결을 끊는 문제를 수정했다(0t절). APK는 v3.4 그대로다.
+> 2026-12-29 추가: 부팅 훅의 불필요한 두 번째 `setusbmode host`가 CarPlay USB 연결을 끊는 문제를 수정하고(0t절), 첫 번째 host 전환은 항상 실행하도록 복원했다(0u절). APK는 v3.4 그대로다.
 
 ## 0t. 부팅 훅 CarPlay USB 재전환 수정 (2026-12-29, APK 변경 없음)
 
@@ -430,6 +430,15 @@ B안으로 확정한 기능이다. 시동이 켜져 있는 동안 OBD(Bluetooth/
 - **수정(`stinger-dashboard/sd-card/stinger_hook.sh`, `build/stinger_hook_v2.sh`, `E:\stinger_hook.sh`)**: `host_ok()`를 추가해 `sys.usb.mode=usb_host`, `persist.sys.usb.config=iap2,ncm`, `init.svc.adbd != running`, `/data/ATSON`·`/data/system/usb_mode.dat` 없음이 모두 맞으면 `ensure_host`가 `host already ok ...`만 로그에 남기고 끝난다. 두 번째 확인 때 이미 정상이면 `setprop`/`setusbmode host`를 다시 하지 않는다. 기본-adb와 경쟁해 device/다른 설정으로 바뀐 경우에만 다시 host로 복원한다.
 - **APK 변경 없음**: v3.4(versionCode 25, SHA-256 `EAE3B2BC9A9506551B8BDB63347DFB626C2625424691BDDE6388CF5CF8E16E7B`) 그대로. 이전 `E:\stinger_hook.sh`는 임시 `stinger_hook-v3.4-E-backup.sh`로 백업했다.
 - **실차 확인 필요**: 아이폰을 꽂은 채 부팅해도 CarPlay가 유지되는지, 새 `hook.log`에 `host already ok` 또는 `host pass`만 있고 불필요한 재전환이 없는지. 계속 "정품 케이블"이면 새 부팅 로그의 `hook.log`(ADB_ON 없음·host 설정), `sig_*.csv`의 `obd usb list 05AC:12A8`, OBD 설정에서 USB OBD가 선택돼 있지 않은지 확인한다.
+
+## 0u. 부팅 훅 첫 host 전환 복원 (2026-12-29, APK 변경 없음)
+
+0t의 `host_ok()`가 첫 번째 `ensure_host`에서도 `setusbmode host`를 생략해 USB 호스트 포트가 실제로 켜지지 않던 문제를 고쳤다.
+
+- **로그 근거(0t 적용 후)**: 13:51:10·14:00:15·14:03:49 부팅의 `hook.log`에는 `host already ok mode=usb_host cfg=iap2,ncm adbd=stopped`만 두 번 기록되고 `host pass`가 없다. 각 부팅의 `sig_20261229.csv`에는 `obd usb list none`만 기록됐다(13:51:21, 14:00:19, 14:03:54). 반면 같은 날 12:30 이전 구 훅(`host pass` 실행)에서는 10:29 USB OBD `0403:6015`, 12:30:17 아이폰 `05AC:12A8`이 USB 목록에 나타났다. 사용자 실차 증상도 "USB 전원이 빠진 것 같음, 내비는 정품 케이블 안내"였다.
+- **수정(`stinger-dashboard/sd-card/stinger_hook.sh`, `build/stinger_hook_v2.sh`, `E:\stinger_hook.sh`)**: 첫 번째 확인은 `ensure_host()`로 항상 `setusbmode host`까지 실행해 USB host 전원/역할을 켠다. 8초 뒤 두 번째 확인만 `ensure_host_if_needed()`로, 이미 `host_ok`면 `host already ok` 로그만 남기고 건너뛴다. 부팅당 실제 host 전환은 1회(이미 host여도 첫 번째는 강제)다.
+- **백업/버전**: 이전 0t 훅은 임시 `stinger_hook-v3.4.1-E-backup.sh`로 백업. 새 훅 SHA-256 `922202E3F0F3373FA4183B297F46B331A4A4B547F04EF7E9ED4BC4AB91CF3432`. APK 변경 없음(v3.4 `EAE3B2BC…` 그대로).
+- **실차 확인 필요**: 새 `hook.log`에 `host pass` 1회 + `host already ok` 1회(상태가 바뀐 경우만 `host pass` 추가), `sig_20261229.csv`의 `obd usb list`에 카플레이 동글/아이폰 ID가 인식되어 유지되는지, 카플레이·USB 전원 정상 여부.
 
 ## 1. 무엇을 바꿨나 (요약)
 
