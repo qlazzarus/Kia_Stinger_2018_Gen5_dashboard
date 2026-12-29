@@ -246,9 +246,11 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
         return f != null && SystemClock.elapsedRealtime() - f.t <= 5000;
     }
 
-    /** 엔진이 도는데도 내비가 엔진 쪽 신호(0x88xx)도 OBD 값도 보내지 않는지. */
+    /** 엔진이 도는데도 내비가 엔진 쪽 신호(0x88xx)도 OBD 값도 보내지 않는지.
+     *  OBD 어댑터가 연결(또는 엿듣기) 중이면 "어댑터가 필요합니다" 경고를 내지 않는다(v3.3 오탐 수정). */
     boolean noEngineSignal() {
         if (!Double.isNaN(model.shown("rpm"))) return false;
+        if (obd.status().startsWith("연결됨")) return false;
         return !engineSignal && engineAt >= 0 && SystemClock.elapsedRealtime() - engineAt >= ENGINE_WAIT_MS;
     }
 

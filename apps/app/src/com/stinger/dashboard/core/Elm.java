@@ -160,21 +160,26 @@ public final class Elm {
         return parse(send(r.cmd, ASK_MS), r);
     }
 
-    /** ATMA(monitor all)로 들어가 다른 진단기의 OBD 통신을 엿듣는다. 우리 요청과 흐름 제어는 멈춘다.
-     *  블루투스가 주력이라 버스 전체를 다 받으면 넘치므로 OBD 진단 헤더(7E0~7EF)만, narrow면 ECM 응답(7E8)만 받는다.
-     *  돌려주는 값은 실제로 걸린 수신 필터("7EX", "7E8")다. 둘 다 거절하면 전체 수신으로 물러나지 않고 IOException을 낸다(v3.0). */
+    /** ATMA(monitor all)로 들어가 다른 진단기의 OBD 통신과 차량 CAN을 엿듣는다. 우리 요청과 흐름 제어는 멈춘다.
+     *  v3.3: 기본은 수신 필터를 풀어 전체 11비트 CAN(진단 7E0~7EF + 엔진/변속 CAN 0x316 등)을 받는다.
+     *  ATCRA(인자 없음)나 ATAR을 거절하는 어댑터만 7EX/7E8로 물러난다. narrow면 처음부터 7EX/7E8만 받는다.
+     *  돌려주는 값은 실제로 걸린 필터("ALL", "7EX", "7E8")다. */
     public String monitorStart(boolean narrow) throws IOException {
         drain();
         // 다른 진단기의 멀티프레임 통신에 우리가 흐름 제어를 보내지 않게 한다
         if (ok("ATCFC0")) fcOff = true;
-        // 이전 요청의 수신 주소 필터(ATCRA7Ex)를 바꾼다. 7EX는 7E0~7EF(ECM·TCU 요청/응답)만 받는다.
-        // X 와일드카드를 모르는 어댑터는 7E8(ECM 응답)만 받는다.
         hdr = -1;
         fcSet = false;
-        String filter;
-        if (!narrow && ok("ATCRA7EX")) filter = "7EX";
-        else if (ok("ATCRA7E8")) filter = "7E8";
-        else throw new IOException("수신 필터를 받아들이지 않음");
+        String filter = null;
+        if (!narrow) {
+            // ATCRA without arguments (or ATAR) restores the default receive filter: receive all CAN IDs.
+            if (ok("ATCRA") || ok("ATAR")) filter = "ALL";
+        }
+        if (filter == null) {
+            if (!narrow && ok("ATCRA7EX")) filter = "7EX";
+            else if (ok("ATCRA7E8")) filter = "7E8";
+            else throw new IOException("수신 필터를 받아들이지 않음");
+        }
         monBuf.setLength(0);
         monitor = true;
         pipe.write("ATMA\r".getBytes("US-ASCII"));

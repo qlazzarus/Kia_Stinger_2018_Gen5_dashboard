@@ -1228,8 +1228,8 @@ public class CoreTest {
         });
         String filter = em.monitorStart(false);
         is("monitor start cfc0", true, fp.log.indexOf("ATCFC0\r") >= 0);
-        is("monitor filter 7EX", "7EX", filter);
-        is("monitor start filter acra", true, fp.log.indexOf("ATCRA7EX\r") >= 0);
+        is("monitor filter ALL", "ALL", filter);
+        is("monitor start filter acra reset", true, fp.log.indexOf("ATCRA\r") >= 0);
         is("monitor start atma", true, fp.log.indexOf("ATMA\r") >= 0);
         is("monitor active", true, em.monitoring());
         is("monitor line1", "7E804410C0C5E", em.monitorLine(0));
@@ -1264,17 +1264,31 @@ public class CoreTest {
         em.monitorStop();
         is("stop after self end sends nothing", sent, ff.log.length());
         is("stop after self end", false, em.monitoring());
-        // 좁힌 필터, 와일드카드 거절, 둘 다 거절
+        // 좁힌 필터, 전체 수신 필터 거절 시 물러남, 모두 거절
         ff = new FakeElm();
         em = new Elm(ff, silent());
         is("narrow filter", "7E8", em.monitorStart(true));
         is("narrow skips 7EX", true, ff.log.indexOf("ATCRA7EX") < 0);
         ff = new FakeElm();
-        ff.reject = "ATCRA7EX";
+        ff.rejected.add("ATCRA");
+        em = new Elm(ff, silent());
+        is("ATCRA rejected uses ATAR", "ALL", em.monitorStart(false));
+        ff = new FakeElm();
+        ff.rejected.add("ATCRA");
+        ff.rejected.add("ATAR");
+        em = new Elm(ff, silent());
+        is("all reset refused falls to 7EX", "7EX", em.monitorStart(false));
+        ff = new FakeElm();
+        ff.rejected.add("ATCRA");
+        ff.rejected.add("ATAR");
+        ff.rejected.add("ATCRA7EX");
         em = new Elm(ff, silent());
         is("wildcard refused", "7E8", em.monitorStart(false));
         ff = new FakeElm();
-        ff.reject = "ATCRA";
+        ff.rejected.add("ATCRA");
+        ff.rejected.add("ATAR");
+        ff.rejected.add("ATCRA7EX");
+        ff.rejected.add("ATCRA7E8");
         em = new Elm(ff, silent());
         boolean threw = false;
         try {
@@ -1296,7 +1310,7 @@ public class CoreTest {
         final java.util.ArrayDeque<Integer> in = new java.util.ArrayDeque<Integer>();
         final StringBuilder log = new StringBuilder();
         final String[] stream;
-        String reject;
+        final java.util.Set<String> rejected = new java.util.HashSet<String>();
         boolean monitoring;
 
         FakeElm(String... stream) {
@@ -1316,7 +1330,7 @@ public class CoreTest {
             } else if (monitoring && s.equals("\r")) {
                 monitoring = false;
                 add("\r>");
-            } else if (reject != null && s.startsWith(reject)) {
+            } else if (rejected.contains(s.trim())) {
                 add("?\r\r>");
             } else if (s.startsWith("AT")) {
                 add("OK\r\r>");
@@ -2119,6 +2133,59 @@ public class CoreTest {
         is("v32 keep confirmed ba", 6, keep.cfg.get("ba").at);
     }
 
+    static void v33() {
+        // v3.3: 하루 한 파일 CSV 이름과 헤더 비교
+        is("v33 drive name", "drive_20261229.csv", CsvName.drive("20261229", 1));
+        is("v33 drive name 2", "drive_20261229_2.csv", CsvName.drive("20261229", 2));
+        is("v33 sig name", "sig_20261229.csv", CsvName.sig("20261229", 1));
+        is("v33 sig name 2", "sig_20261229_2.csv", CsvName.sig("20261229", 2));
+        is("v33 num base", 1, CsvName.number("drive_20261229.csv", "drive_", "20261229"));
+        is("v33 num 2", 2, CsvName.number("drive_20261229_2.csv", "drive_", "20261229"));
+        is("v33 num other day", 0, CsvName.number("drive_20261228.csv", "drive_", "20261229"));
+        is("v33 num bad suffix", 0, CsvName.number("drive_20261229_1.csv", "drive_", "20261229"));
+        is("v33 num old timestamp", 0, CsvName.number("drive_20261229_123020.csv", "drive_", "20261229"));
+        is("v33 num old sig timestamp", 0, CsvName.number("sig_20261229_123013.csv", "sig_", "20261229"));
+        is("v33 num sig 2", 2, CsvName.number("sig_20261229_2.csv", "sig_", "20261229"));
+        is("v33 header BOM CRLF", true, CsvName.headerMatches("\uFEFFa,b\r", "a,b\r\n"));
+        is("v33 header diff", false, CsvName.headerMatches("a,b", "a,c"));
+        is("v33 header null", false, CsvName.headerMatches(null, "a,b"));
+
+        // v3.3: ATMA ALL로 들어오는 11비트 CAN 프레임
+        Sniffer cs = new Sniffer();
+        Sniffer.Msg cm = cs.feed("316051B580C00000000", 1000); // 0x316, LE 0x0C58 = 3160 -> 790 rpm
+        is("v33 can 316 key", 0x316, cm == null ? null : Integer.valueOf(cm.key));
+        is("v33 can 316 len", 8, cm == null ? -1 : cm.d.length);
+        is("v33 can 316 not obd activity", false, cs.activity());
+        is("v33 raw line can", true, Sniffer.isRawLine("316051B580C00000000"));
+        is("v33 raw line obd", true, Sniffer.isRawLine("7E803410C0C52"));
+        is("v33 obd line rejects can", false, Sniffer.isObdLine("316051B580C00000000"));
+        is("v33 raw line noise", false, Sniffer.isRawLine("SEARCHING..."));
+        is("v33 raw line 29bit", false, Sniffer.isRawLine("18DAF11003410C1F40"));
+        is("v33 unknown can ignored", null, new Sniffer().feed("1000102030405060708", 1000));
+        is("v33 unknown can activity false", false, new Sniffer().activity());
+
+        Model rm = new Model();
+        rm.frame(0x316, b("05 1B 58 0C 00 00 00 00"), 1000);
+        near("v33 can rpm 790", 790, rm.shown("rpm"), 1e-9);
+        // OBD 010C가 있으면 그쪽이 우선, 2.5초 넘게 오래되면 CAN 0x316로 대체
+        rm.frame(Obd.RPM, b("0C 52"), 1000); // 788.5 rpm
+        near("v33 obd rpm priority", 788.5, rm.shown("rpm"), 1e-9);
+        rm.frame(0x316, b("05 1B 80 0C 00 00 00 00"), 4000); // 800 rpm
+        rm.tick(4000);
+        near("v33 can rpm fallback", 800, rm.shown("rpm"), 1e-9);
+        rm.tick(7000);
+        eq("v33 can rpm stale", Double.NaN, rm.shown("rpm"));
+
+        Model cm2 = new Model();
+        cm2.frame(0x329, b("00 6A 00 00 00 00 00 00"), 1000); // data[1]=106 -> 31.5°C
+        near("v33 can coolant fallback", 31.5, cm2.shown("cool"), 1e-9);
+
+        Model bm = new Model();
+        bm.frame(0x492, b("00 00 80 3E 96 00 00 00"), 1000); // boost raw 1000, oil raw 150
+        near("v33 can boost fallback", .309, bm.shown("boost"), 1e-9);
+        near("v33 can oil fallback", 72.5, bm.shown("oil"), 1e-9);
+    }
+
     public static void main(String[] a) throws Exception {
         drive();
         formulas();
@@ -2138,6 +2205,7 @@ public class CoreTest {
         text();
         stage1();
         v32();
+        v33();
         sniff();
         auto();
         tone();

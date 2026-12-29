@@ -52,14 +52,21 @@ public final class Sniffer {
         lastLine = 0;
     }
 
-    /** ATMA 한 줄을 먹이고, 완성된 OBD 응답이 있으면 돌려준다. */
+    /** ATMA 한 줄을 먹이고, 완성된 OBD 응답이나 감시할 일반 CAN 프레임이 있으면 돌려준다. */
     public Msg feed(String line, long t) {
         activity = false;
         lastLine = t;
         Frame f = parse(line);
         if (f == null) return null;
         byte[] d = f.d;
-        if (d.length == 0 || !isObdHeader(f.hdr)) return null; // 일반 차량 CAN은 OBD 응답으로 만들지 않는다
+        if (d.length == 0) return null;
+        if (!isObdHeader(f.hdr)) {
+            // 전체 수신(ATMA ALL)에서 잡힌 11비트 일반 CAN 프레임. OBD 통신 활동으로는 세지 않는다.
+            if (!canSignal(f.hdr)) return null;
+            byte[] x = new byte[d.length];
+            System.arraycopy(d, 0, x, 0, d.length);
+            return new Msg(f.hdr, x);
+        }
         // 오래된 조립 버퍼는 버린다(다른 진단기 프레임이 끊겼을 때)
         if (!open.isEmpty()) {
             for (Integer k : new java.util.ArrayList<Integer>(open.keySet())) {
@@ -137,6 +144,17 @@ public final class Sniffer {
         return f != null && f.d.length > 0 && isObdHeader(f.hdr);
     }
 
+    /** 진단 원문 기록용: 11비트 CAN 한 줄(OBD 헤더와 일반 CAN 모두)인지. 29비트·잡음 줄은 거른다. */
+    public static boolean isRawLine(String line) {
+        Frame f = parse(line);
+        return f != null && f.d.length > 0;
+    }
+
+    /** 값을 읽을 일반 CAN ID인지. MICOM 펌웨어·opendbc에서 자리를 확인한 것만 먼저 받는다. */
+    public static boolean canSignal(int id) {
+        return id == 0x316 || id == 0x329 || id == 0x492;
+    }
+
     /** 이미 서비스·번호를 뺀 응답 데이터가 OBD 양성/부정 응답 모양인지(Elm.parse가 남의 단일 응답을 표시할 때). */
     public static boolean obdPayload(byte[] m) {
         if (m == null || m.length == 0) return false;
@@ -177,13 +195,13 @@ public final class Sniffer {
 
     private static Frame parse(String line) {
         if (line == null) return null;
-        String s = line.trim().toUpperCase(Locale.US);
-        if (s.length() < 5) return null;
-        // "7E8 06 41 00 BE 1F ..." 또는 "7E8 064100BE..." 둘 다 받는다
+        // "7E8 06 41 00 BE 1F ..." 또는 "7E8064100BE1F..." 둘 다 받는다. 공백을 뺀 전체 길이가 홀수(3+2n)여야 11비트 CAN이다.
+        String s = line.replace(" ", "").replace("\t", "").trim().toUpperCase(Locale.US);
+        if (s.length() < 5 || (s.length() & 1) == 0) return null;
         String h = s.substring(0, 3);
         if (!hex(h)) return null;
-        String rest = s.substring(3).replace(" ", "").replace("\t", "");
-        if (rest.length() < 2 || (rest.length() & 1) != 0 || !hex(rest) || rest.length() > 16) return null; // 11비트 CAN 8바이트까지
+        String rest = s.substring(3);
+        if (rest.length() < 2 || !hex(rest) || rest.length() > 16) return null; // 11비트 CAN 8바이트까지
         Frame f = new Frame();
         f.hdr = Integer.parseInt(h, 16);
         f.d = new byte[rest.length() / 2];

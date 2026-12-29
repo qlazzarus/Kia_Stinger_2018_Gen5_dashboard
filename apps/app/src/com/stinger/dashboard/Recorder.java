@@ -7,6 +7,7 @@ import android.os.StatFs;
 import android.util.Log;
 import android.util.SparseArray;
 
+import com.stinger.dashboard.core.CsvName;
 import com.stinger.dashboard.core.Items;
 
 import java.io.File;
@@ -28,7 +29,8 @@ import java.util.Locale;
  */
 final class Recorder {
     private static final long FULL_MS = 60000, EACH_MS = 1000, FLUSH_MS = 5000;
-    private static final int FILE_MAX = 4 << 20, TOTAL_MAX = 24 << 20;
+    /** 하루 파일(sig_yyyyMMdd.csv)이 이만큼 커지면 _2, _3 …으로 넘긴다. v3.3: 4MB → 8MB. */
+    private static final int FILE_MAX = 8 << 20, TOTAL_MAX = 24 << 20;
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
     static final String FOLDER = "StingerDash";
 
@@ -162,8 +164,7 @@ final class Recorder {
                     return x.getName().compareTo(y.getName());
                 }
             });
-            for (int i = Math.max(0, mine.length - 2); i < mine.length; i++) {
-                File f = mine[i];
+            for (File f : mine) {
                 String n = f.getName();
                 if (!n.startsWith("drive_") || n.length() < 18) continue;
                 File t = new File(new File(out, n.substring(6, 10) + "-" + n.substring(10, 12)), n);
@@ -189,10 +190,21 @@ final class Recorder {
     private void append(String s) {
         FileOutputStream o = null;
         try {
-            if (file == null || file.length() > FILE_MAX) {
-                file = new File(dir, "sig_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".csv");
-                trim();
+            boolean selected = false;
+            String today = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+            // 날짜가 바뀌면 새 날짜 파일로 간다. 같은 날이면 재시작에도 이어 쓴다.
+            if (file != null && CsvName.number(file.getName(), "sig_", today) == 0) {
+                file = null;
+                selected = true;
             }
+            if (file == null) {
+                file = pickSig(today);
+                selected = true;
+            } else if (file.length() > FILE_MAX) {
+                file = nextSig(today, file);
+                selected = true;
+            }
+            if (selected) trim();
             boolean first = !file.exists();
             o = new FileOutputStream(file, true);
             byte[] b = s.getBytes("UTF-8");
@@ -204,6 +216,33 @@ final class Recorder {
         } finally {
             Store.close(o);
         }
+    }
+
+    /** 오늘의 sig_yyyyMMdd[_n].csv 중 가장 높은 번호를 고른다. 그 파일이 이미 8MB를 넘었으면 다음 번호. */
+    private File pickSig(String day) {
+        File[] a = dir.listFiles();
+        int max = 0;
+        if (a != null) {
+            for (File f : a) {
+                int k = CsvName.number(f.getName(), "sig_", day);
+                if (k > max) max = k;
+            }
+        }
+        if (max == 0) return new File(dir, CsvName.sig(day, 1));
+        File f = new File(dir, CsvName.sig(day, max));
+        if (f.length() <= FILE_MAX) return f;
+        return nextSig(day, f);
+    }
+
+    private File nextSig(String day, File cur) {
+        int k = CsvName.number(cur.getName(), "sig_", day);
+        if (k < 1) k = 0;
+        File f;
+        do {
+            k++;
+            f = new File(dir, CsvName.sig(day, k));
+        } while (f.exists() && f.length() > FILE_MAX);
+        return f;
     }
 
     private File[] list() {

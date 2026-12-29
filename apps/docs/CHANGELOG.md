@@ -1,7 +1,7 @@
 # 스팅어 대시보드 앱 변경 기록
 
 대상: `apps/app` (원래 로컬 작업 경로: `stinger-dashboard\app`)
-마지막 빌드: v3.2 (versionCode 23), 2026-12-29
+마지막 빌드: v3.3 (versionCode 24), 2026-12-29
 
 이 문서는 앱 작업 이력과 OBD 요청표·제약을 기록한 것이다(저장소에서는 `apps/docs/CHANGELOG.md`).
 SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-card/README.md), 실차 검증 요약은 [`VEHICLE_TEST.md`](VEHICLE_TEST.md)에 있다.
@@ -381,6 +381,33 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 - 시험: CoreTest **1076 checks, 0 failed**, 로그 재생 **224 checks, 0 failed**.
 - 버전: versionCode 23 / versionName 3.2. APK SHA-256 `211C6C9694E81DD71B423ED42486079AC5F5697EB8E57FEE99D5B9C8D07C3885`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.1 E: 파일은 임시 `dashboard-v3.1-E-backup.apk`). GitHub `main`·`double-obd`에 v3.2를 올렸다(릴리스 커밋 `d5ccc0753bb4c1470ed7e0901b1085b857dc49ad`, 원격 `apps/dashboard.apk` SHA-256 일치 확인).
 
+---
+
+## 0r. v3.3 변경 (versionCode 24, 2026-12-29 전체 CAN 엿듣기·RPM 복구·하루 CSV)
+
+12-29 12:30 로그(`sig_20261229_123013.csv`, `drive_20261229_123020.csv`, 305행)에서 몬스터게이지 동시 사용 중 우리 앱이 `ATMA 7EX`에 머물며 RPM 등이 빠지고 "OBD 어댑터 필요" 경고가 오탐으로 뜨는 것을 확인해 고쳤다.
+
+### 배경(로그로 확인)
+- 12:30:31~12:38:44에는 OBD `010C`가 정상이었다(첫 응답 `0C CC`=818.75 rpm, CSV 790~824 rpm). **12:38:42 `다른 OBD 응답 감지 → 엿듣기(ATMA)`** 후 7EX 필터로 전환.
+- 엿듣기 구간 `obd raw` 1200줄에서 다른 진단기(Cruzplus 동글)의 OBD 요청은 `22ED01` 61회(약 190ms 간격)·`2201A0` 28·`22ED05` 17·`0104` 16·`22E0F1` 11·`22ED03` 6·`22ED94` 5·`22ED27` 4·`22ED29` 4, 7A0 `22B004`·`22C00B`, 7C6 `22B002`뿐이었고 **`010C`(RPM)·`010B`·`0110`·`015E`·`0105` 요청/응답은 0건**이었다.
+- 그래서 12:38:46부터 CSV의 rpm·부스트·소모량·엔진부하가, 12:39:36부터 냉각수가 빈칸이 됐다. `engineAt`은 내비 `0x8610` 발전기 비트로 계속 1이어서 15초 뒤 `noEngineSignal()`이 참이 되고, OBD가 `연결됨 · 엿듣는 중`인데도 "OBD 어댑터가 필요합니다"가 떴다.
+- 몬스터게이지의 rpm은 OBD가 아니라 **OBD 단자의 CAN 버스(EMS11 `0x316`)를 Cruzplus 동글 펌웨어가 직접 읽어** 앱 `.so`의 `translate_hyundai_kia(CANDATA*)`에서 `,rpm:%d`로 바꾸는 값이다. `ATCRA7EX`는 7E0~7EF만 받아 `0x316`을 ELM 단에서 걸러 냈다.
+- 엿듣기 중에도 22ED27은 다른 진단기 원문으로 **2.2A / 14.495~14.52V / 5.0°C / SOC 62 / SOH 92 / 90Ah**가 들어와 v3.2 배터리 해독이 재확인됐다.
+
+### 바꾼 것
+- **전체 CAN 엿듣기(ATMA ALL)**: `Elm.monitorStart`가 `ATCRA`(인자 없음) 또는 `ATAR`로 CAN 수신 필터를 기본(전체)으로 되돌리고 `ATMA`를 보낸다. 이 명령을 거절하는 어댑터만 `7EX` → `7E8`로 물러나고, 버퍼 넘침 등으로 ATMA가 자주 끊기면 `SniffRetry`가 `7E8`로 좁힌다. 7A8/7CE를 따로 5초씩 엿보던 창은 전체 수신에 포함되므로 없앴다.
+- **일반 CAN 디코딩**: `Sniffer`가 11비트 CAN 프레임(29비트·잡음 줄 거부)을 받아 `0x316`(RPM)·`0x329`(냉각수)·`0x492`(부스트·엔진오일)를 `Model.frame`에 넣는다. 값은 기존 CAN 대체 출처가 읽는다: `0x316` 데이터[2..3] 리틀엔디언×0.25 rpm, `0x329` 데이터[1]×0.75−48°C, `0x492` `F_BOOST`·데이터[4]×0.75−40°C. OBD 값이 살아 있으면 OBD 우선, 2.5초 넘게 오래되면 CAN 대체가 표시된다. 일반 CAN은 같은 ID를 25Hz 이하로만 UI에 전달.
+  - 자리·식 근거: `MICOM_GATE_REPORT.md` 3.3절(`0x8861`→`0x316`, `b4..b5=b5<<8|b4`; `0x8862`→`0x329`, `b3=TempEng`; `0x8866`→`0x492`, `b4[7:4]..b5=BstPre`, `b6=EngOilTemp`)와 opendbc/CarGeek(`0x316` `16|16@1+ ×0.25`). **이 차 OBD 포트의 실제 `0x316` 원문과 OBD 010C 대조는 다음 주행 로그로 확인할 항목**이다.
+- **진단 로그**: `obd raw`가 OBD 헤더와 일반 11비트 CAN 원문을 모두 남긴다. 연결당 상한 1200→**12000줄**이고, 상한에 닿으면 `obd raw 상한 12000줄 도달 …` 한 줄을 남긴 뒤 그 연결의 원문 기록만 멈춘다.
+- **UI 오탐·문구**: `Core.noEngineSignal()`은 OBD가 `연결됨…`이면 거짓이다. 엿듣기 중 RPM이 아직 없으면 주행 화면에 `OBD 엿듣는 중 · RPM은 CAN 0x316에서 기다리는 중`을 흐린 글씨로 보여 준다. 신호 확인 하단은 `기록 중 · 수신 N/51 · 확인 M/51`로 바꿨다(수신=현재 값이 표시되는 항목 수, 확인=사용자가 "값이 맞으면 누르기"로 표시한 `Cfg.ok` 수). `확인`은 원래부터 사용자 확인 표시 수였는데 오해를 만들었다.
+- **CSV 하루 한 파일 이어쓰기**:
+  - 주행: `StingerDash/2026-12/drive_20261229.csv`. 같은 날 재시작·재부팅·5분 이상 공백에도 이어 쓰고, 헤더는 파일이 새로 생길 때만 한 번. 기존 파일 첫 줄이 현재 `Drive.header()`와 다르면(항목이 바뀐 업데이트) 그날 `drive_20261229_2.csv`·`_3`을 새 헤더로 시작하고 이전 헤더 파일은 건드리지 않는다. 날짜가 바뀔 때만 다음 날 파일로 간다.
+  - 신호: `StingerDash/log/sig_20261229.csv`. 재연결·재시작에도 이어 쓰고 8MB를 넘을 때만 `_2`·`_3`으로 넘긴다(sig는 헤더가 없다).
+  - `CsvName`이 `_1`~`_999`만 번호로 보고 v3.2 이전 `_HHMMSS` 파일은 번호로 세지 않는다(같은 날 옛 파일에 잘못 이어 쓰지 않게).
+  - `stinger_log.sh`는 최신 2개 주행 파일 제한을 없애 모든 `drive_*.csv`와 `sig_*.csv`를 크기 비교하고, `Recorder.sdCheck`도 모든 주행 파일을 확인한다. 기존 파일은 합치거나 지우지 않는다.
+- **시험**: CoreTest **1109 checks, 0 failed**, 로그 재생 **248 checks, 0 failed** (19개 로그, 새 `sig_20261229_123013.csv` 포함).
+- **버전**: versionCode 24 / versionName 3.3. APK SHA-256 `0C43ADE8FC47B475CE4E7B06E4F3C662243CD1DA486D9630C32A616F84169D8A`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.2 E: 파일은 임시 `dashboard-v3.2-E-backup.apk`). GitHub `main`·`double-obd`에 v3.3을 올렸다.
+
 ## 1. 무엇을 바꿨나 (요약)
 
 ### 배경
@@ -604,12 +631,12 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 ## 4. 빌드 결과
 
 - 명령: `powershell -ExecutionPolicy Bypass -File app\build.ps1`
-- CoreTest: **1076 checks, 0 failed** (v3.1 1002 checks), 로그 재생(`replay.ps1`): **224 checks, 0 failed** (v3.1 103 checks; 22ED27 배터리 4항목과 스니퍼 배터리 검증 추가)
+- CoreTest: **1109 checks, 0 failed** (v3.2 1076 checks), 로그 재생(`replay.ps1`): **248 checks, 0 failed** (v3.2 224 checks; 새 12:30 로그 포함 19개 파일)
 - APK: `stinger-dashboard/dashboard.apk` (= `app/out/dashboard.apk`)
-- 버전: versionCode 23, versionName 3.2, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
-- SHA-256: `211C6C9694E81DD71B423ED42486079AC5F5697EB8E57FEE99D5B9C8D07C3885`
+- 버전: versionCode 24, versionName 3.3, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
+- SHA-256: `0C43ADE8FC47B475CE4E7B06E4F3C662243CD1DA486D9630C32A616F84169D8A`
 - 빌드마다 SHA-256이 달라진다(두 빌드를 풀어 비교: `classes.dex`·`MANIFEST.MF`·`.SF`·`.RSA` 바이트는 같고 zip 항목 시각만 다름). 해시는 최종 파일 기준으로 적는다.
-- `E:\dashboard.apk`(SD카드)에 v3.2를 넣었다(이전 v3.1 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.1-E-backup.apk`로 백업). GitHub `main`·`double-obd`에 v3.2를 올렸다(릴리스 커밋 `d5ccc0753bb4c1470ed7e0901b1085b857dc49ad`, 원격 `apps/dashboard.apk` SHA-256 일치 확인).
+- `E:\dashboard.apk`(SD카드)에 v3.3을 넣었다(이전 v3.2 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.2-E-backup.apk`로 백업). `E:\stinger_log.sh`도 v3.3 스크립트로 바꿨다(이전 파일은 임시 `stinger_log-v3.2-E-backup.sh`). GitHub `main`·`double-obd`에 v3.3을 올렸다.
 - `pctest.ps1`은 블루투스·USB 가짜 클래스가 없어 컴파일되지 않는다. `build.ps1`은 CoreTest와 APK 빌드만 한다.
 
 ---
@@ -637,8 +664,8 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 - v3.1까지는 `22ED27`의 전압·전류·온도가 b6~b8의 0xFF만 읽어 숨겨졌고 전압은 `0142` 대체값(14.3~14.52V)만 보였다. v3.2는 b32~b37의 16-bit 블록에서 전압·전류(부호)·온도를 읽는다. 잔량/수명/용량(55~62%/92~93%/90Ah)은 기존 자리 그대로다.
 - TPMS는 정차 중/연결 직후 22C00B가 네 바퀴 00 00 00 02를 주고, 이동 중에만 실제 값을 준다. v3.2는 마지막 실제 값을 최근 10분간 유지하고, 값이 없을 때 화면에 `연결 중`을 표시한다. 연료 잔량은 1분 폴링+중앙값/0.5L 제한으로 거른다.
 - `015C` 0x00, `013C` 0x018E, `0174` 1바이트 응답은 값 없음으로 표시한다. `0178` 배기가스 온도는 110~207°C(로그 3표본)로 정상 표시된다.
-- 원문 스니핑은 다른 진단기가 있는 동안에만 연결당 7A8·7CE를 5초씩 추가로 엿본다. `obd raw`는 최대 1200줄/연결이며, 이 진단 옵션(`sniffraw`, 기본 켜짐)은 화면 설정이 아니라 저장 파일에만 있다.
-- 다음 주행 로그에서 확인할 것: 22ED27 원문과 CSV의 전류(음수 포함)·온도, 정차→주행 시 TPMS 표시 유지, 뒤 왼쪽/뒤 오른쪽 순서, `obd raw`의 7A8/7CE/7E8 원문, `obd probe 22ECD0`, 몬스터게이지 등 다른 진단기가 7A8에서 실제로 어떤 DID를 묻는지.
+- v3.3 원문 스니핑은 엿듣기(ATMA)에서 수신 필터를 풀어 전체 11비트 CAN을 받고, 그중 0x316·0x329·0x492를 값으로 쓴다. `obd raw`는 최대 12000줄/연결이며, 이 진단 옵션(`sniffraw`, 기본 켜짐)은 화면 설정이 아니라 저장 파일에만 있다.
+- 다음 주행 로그에서 확인할 것: 22ED27 원문과 CSV의 전류(음수 포함)·온도, 정차→주행 시 TPMS 표시 유지, 뒤 왼쪽/뒤 오른쪽 순서, **ATMA ALL에서 `0x316` 원문과 RPM이 OBD 010C/타코와 일치하는지·0x329/0x492 값**, 버퍼 넘침 시 7E8 전환, 하루 파일(`drive_날짜.csv`·`sig_날짜.csv`) 이어 쓰기와 헤더 변경 `_2` 전환, `obd probe 22ECD0`.
 - DPF 차압은 음수를 0으로 보정했다. 영점이 실제와 다를 수 있어 엔진 OFF·시동 ON 상태 기준 재보정이 필요하다.
 - DPF 재생 표시는 `22E0F1` DPF 온도 550°C 이상이라는 추정이다(v1.6에서 DPF 요청을 1초 우선 폴링, 마지노선 2초). 실제 재생 플래그 PID가 확인되면 바꾼다.
   지금까지 주행의 최고 DPF 온도는 372°C여서 재생 동작은 아직 실차 검증하지 못했다.
@@ -724,7 +751,7 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 ### 6.5 신호 확인
 
 그룹 단추 7개(`주행 · 연료 · DPF · 타이어 · 배터리·기타 · 엔진 · 연결`)로 나뉜다. 각 행은 이름·값/단위, 실제로 쓴 출처(또는 고른 출처)와 원본 바이트 일부, 값 나이(`0.0초`)를 보여준다.
-아래 줄은 주행 중이면 `정차하면 항목을 눌러 고칠 수 있습니다`, 정차 중이면 `고칠 항목을 누르세요`이고, 오른쪽에 `기록 중 · 확인한 값 0/51`이 표시된다. 항목은 정차 중에만 눌러서 고칠 수 있다.
+아래 줄은 주행 중이면 `정차하면 항목을 눌러 고칠 수 있습니다`, 정차 중이면 `고칠 항목을 누르세요`이고, 오른쪽에 v3.3부터 `기록 중 · 수신 N/51 · 확인 M/51`이 표시된다(수신=현재 값이 표시되는 항목 수, 확인=사용자 확인 표시 수). 그림 7~14는 v3.0 렌더라 오른쪽 문구가 예전 `확인한 값`으로 보인다. 항목은 정차 중에만 눌러서 고칠 수 있다.
 
 ![신호 확인 — 주행 그룹](v3.0/06-signals-drive.png)
 

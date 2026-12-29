@@ -9,10 +9,12 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.util.Log;
 
+import com.stinger.dashboard.core.CsvName;
 import com.stinger.dashboard.core.Drive;
 import com.stinger.dashboard.core.Model;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
@@ -22,7 +24,9 @@ import java.util.Locale;
 
 /**
  * 주행 기록. 달리는 동안 2초마다 화면 값과 GPS 위치를 한 줄로 모아, 2분마다 한 번에 파일에 붙인다.
- * 시동을 끄면 2분을 기다리지 않고 바로 저장한다. SD카드로 옮기는 일은 sd-card 폴더의 stinger_log.sh가 한다.
+ * 시동을 끄면 2분을 기다리지 않고 바로 저장한다.
+ * v3.3: 하루 한 파일(drive_yyyyMMdd.csv)에 이어 쓴다. 같은 날 재시작·재부팅·장시간 공백에도 이어 쓰고,
+ * 헤더(항목)가 바뀐 버전이면 그날 _2, _3 파일을 새 헤더로 시작한다. SD카드 복사는 stinger_log.sh가 한다.
  */
 final class DriveLog implements LocationListener {
     private static final long ROW_MS = 2000, SAVE_MS = 120000;
@@ -30,8 +34,6 @@ final class DriveLog implements LocationListener {
     private static final long TAIL_MS = 60000;
     /** 멈춘 지 이만큼 되면 전원이 꺼질 수 있으니 저장한다. */
     private static final long STOP_MS = 3000;
-    /** 이보다 오래 쉬었으면 새 파일로 나눈다. */
-    private static final long NEW_MS = 300000;
     private static final long FIX_MS = 5000, RETRY_MS = 60000, TOTAL_MAX = 48L << 20;
 
     private final Context c;
@@ -39,13 +41,13 @@ final class DriveLog implements LocationListener {
     private final File dir;
     private final Handler io;
     private final SimpleDateFormat time = new SimpleDateFormat("yyyy-MM-dd,HH:mm:ss", Locale.US);
+    private final SimpleDateFormat dayFmt = new SimpleDateFormat("yyyyMMdd", Locale.US);
     private final StringBuilder buf = new StringBuilder(24576);
     private Drive.Fix fix;
     private long fixAt = -FIX_MS, askAt = -1, activeAt = -1, rowAt = -1, bufAt;
-    /** 파일 이름을 지을 때 시계가 가리키던 때. */
-    private long clock;
     private boolean listening, stopSaved;
-    private String name;
+    /** 지금 쓰는 하루 파일의 날짜(yyyyMMdd)와 이름. */
+    private String day, name;
     volatile long bytes;
     volatile int files;
     volatile boolean failed;
@@ -120,16 +122,17 @@ final class DriveLog implements LocationListener {
         }
         boolean go = m.s.log && activeAt >= 0 && now - activeAt <= TAIL_MS;
         if (go && (rowAt < 0 || now - rowAt >= ROW_MS)) {
-            // 시계가 뒤늦게 맞춰지면 옛날 날짜 파일에 계속 적지 않고 새 파일로 나눈다
-            long off = System.currentTimeMillis() - now;
-            if (name == null || now - rowAt > NEW_MS || off - clock > 60000) {
+            Date when = new Date();
+            String d = dayFmt.format(when);
+            // 날짜가 바뀔 때만 다음 날 파일로 간다. 같은 날은 재시작·재부팅·오랜 공백에도 이어 쓴다.
+            if (name == null || !d.equals(day)) {
                 save();
-                clock = off;
-                name = "drive_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".csv";
+                day = d;
+                name = pick(d);
             }
             rowAt = rowAt < 0 || now - rowAt >= ROW_MS * 2 ? now : rowAt + ROW_MS;
             if (buf.length() == 0) bufAt = now;
-            Drive.row(buf, time.format(new Date()), gps(now) ? fix : null, m);
+            Drive.row(buf, time.format(when), gps(now) ? fix : null, m);
         }
         boolean stop = !stopSaved && now - activeAt >= STOP_MS;
         if (buf.length() == 0 || go && !stop && now - bufAt < SAVE_MS) return;
@@ -137,10 +140,49 @@ final class DriveLog implements LocationListener {
         save();
     }
 
-    /** 다음 줄부터 새 파일에 적는다. */
+    /** 지금까지를 저장하고 다음 줄부터 날짜에 맞는 파일을 다시 고른다(재부팅·시계 보정). */
     void cut() {
         save();
         name = null;
+        day = null;
+    }
+
+    /** 그 날짜의 기존 파일 중 헤더가 지금과 같은 가장 높은 번호를 고른다. 없으면 다음 번호(새 헤더). */
+    private String pick(String d) {
+        String header = Drive.header();
+        File[] a = dir.listFiles();
+        int max = 0, bestK = 0;
+        String best = null;
+        if (a != null) {
+            for (File f : a) {
+                int k = CsvName.number(f.getName(), "drive_", d);
+                if (k < 1) continue;
+                if (k > max) max = k;
+                if (k >= bestK && headerMatches(f, header)) {
+                    bestK = k;
+                    best = f.getName();
+                }
+            }
+        }
+        return best != null ? best : CsvName.drive(d, max + 1);
+    }
+
+    /** 기존 파일의 첫 줄이 지금 Drive.header()와 같은지. 빈 파일은 새 헤더를 써도 되므로 맞다고 본다. */
+    private static boolean headerMatches(File f, String header) {
+        if (f.length() == 0) return true;
+        FileInputStream in = null;
+        try {
+            in = new FileInputStream(f);
+            byte[] b = new byte[(int) Math.min(4096, f.length())];
+            int n = in.read(b);
+            int end = 0;
+            while (end < n && b[end] != '\n') end++;
+            return CsvName.headerMatches(new String(b, 0, end, "UTF-8"), header);
+        } catch (IOException e) {
+            return false;
+        } finally {
+            Store.close(in);
+        }
     }
 
     void save() {

@@ -34,7 +34,7 @@ final class Ui {
     private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "3.2";
+    private static final String VERSION = "3.3";
 
     private final Core core;
     private final Model m;
@@ -538,6 +538,7 @@ final class Ui {
             }
         }
         if (Double.isNaN(rpm) && core.noEngineSignal()) g.text(NO_ENGINE, 400, 28, 16, Gx.DIM, false, Gx.CENTER, 740);
+        else if (Double.isNaN(rpm) && core.obd.status().contains("엿듣는 중")) g.text("OBD 엿듣는 중 · RPM은 CAN 0x316에서 기다리는 중", 400, 28, 16, Gx.DIM, false, Gx.CENTER, 740);
         for (int i = 0; i < 5; i++) g.text("" + i, 16 + i * 153.6f, 54, 16, Gx.DIM, false, i == 0 ? Gx.LEFT : Gx.CENTER, 99);
         g.text("×1000  5", 784, 54, 16, Gx.DIM, false, Gx.RIGHT, 120);
 
@@ -922,10 +923,13 @@ final class Ui {
         for (int i = 0; i < a.length; i++) row(a[i], 16 + i % 2 * 390, 68 + i / 2 * 55, can);
         String s = saved.length() > 0 ? "저장했습니다: " + saved : state();
         if (s == null) s = can ? "고칠 항목을 누르세요" : "정차하면 항목을 눌러 고칠 수 있습니다";
-        int ok = 0;
-        for (Cfg c : m.cfg.values()) if (c.ok) ok++;
+        int ok = 0, live = 0;
+        for (Item i : Items.ALL.values()) {
+            if (m.cfg.get(i.id).ok) ok++;
+            if (!Double.isNaN(m.shown(i.id))) live++;
+        }
         g.text(s, 16, 356, 17, s.startsWith("▲") ? Gx.WARN : Gx.DIM, false, Gx.LEFT, 520);
-        lab((m.liveSignals() > 0 ? "기록 중 · " : "") + "확인한 값 " + ok + "/" + Items.ALL.size(), 784, 356, Gx.RIGHT);
+        lab((m.liveSignals() > 0 ? "기록 중 · " : "") + "수신 " + live + "/" + Items.ALL.size() + " · 확인 " + ok + "/" + Items.ALL.size(), 784, 356, Gx.RIGHT);
     }
 
     /** 신호가 안 올 때 어디까지 됐는지. 잘 오면 null. */

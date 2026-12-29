@@ -124,13 +124,13 @@ final class ObdLink implements Elm.Pipe {
     private boolean sniffStarted, sniffBroken;
     /** 진단 원문 기록 옵션과 이 연결에서의 진행 상태. */
     private volatile boolean rawSniff = true;
-    private boolean rawDone, rawPhase;
-    private int rawStep, rawLines;
-    private long rawUntil;
-    private static final int RAW_MAX = 1200;
-    private static final long RAW_MS = 5000;
-    /** 진단용 원문 엿보기 필터: TPMS(7A8)와 계기판(7CE). 둘 다 7EX 필터에는 걸리지 않는다. */
-    private static final String[] RAW_FILTERS = {"7A8", "7CE"};
+    /** 전체 CAN 수신(ALL)에서 원문 줄을 남긴 수와 상한 도달 여부. */
+    private int rawLines;
+    private boolean rawCapped;
+    private static final int RAW_MAX = 12000;
+    /** 일반 CAN 신호(0x000~0x7FF)를 UI로 넘기는 최소 간격(ms). 초당 수십~수백 프레임을 25Hz로 줄인다. */
+    private static final long CAN_MS = 40;
+    private final long[] canAt = new long[0x800];
     /** 이번 연결에서 실제 타이어 값이 있는 22C00B 원문을 이미 남겼는지. 로그는 명령별 첫 응답만 남기므로 따로 기록한다. */
     private boolean tpmsValidLogged;
     /** 이번 엿듣기에서 어댑터가 ATMA를 스스로 끝낸 횟수(BUFFER FULL 등). */
@@ -147,11 +147,8 @@ final class ObdLink implements Elm.Pipe {
         retry.reset();
         sniffStarted = false;
         sniffBroken = false;
-        rawDone = false;
-        rawPhase = false;
-        rawStep = 0;
         rawLines = 0;
-        rawUntil = 0;
+        rawCapped = false;
         tpmsValidLogged = false;
         sniffCount = 0;
         sniffDrops = 0;
@@ -940,57 +937,31 @@ final class ObdLink implements Elm.Pipe {
         }
     }
 
-    /** ATMA로 버스 전체를 엿듣는다. 다른 OBD 통신이 10초 이상 끊기면 능동 모드로 돌아간다. */
+    /** ATMA로 버스 전체를 엿듣는다. 다른 OBD 통신이 10초 이상 끊기면 능동 모드로 돌아간다.
+     *  v3.3: 기본 수신 필터는 ALL(11비트 CAN 전체)이며, 어댑터가 버퍼 넘침으로 자꾸 멈추면 7EX로 좁힌다. */
     private void sniffOnce(Elm e) {
         long now = SystemClock.elapsedRealtime();
         if (!sniffStarted) {
-            if (rawSniff && !rawDone) {
-                // 진단용: 다른 진단기가 있을 때만, 연결당 한 번씩 TPMS(7A8)·계기판(7CE) 응답 원문을 5초씩 엿본다
-                String f = RAW_FILTERS[rawStep];
-                try {
-                    String filter = e.monitorStartRaw(f);
-                    now = SystemClock.elapsedRealtime();
-                    sniffer.reset();
-                    sniffStarted = true;
-                    rawPhase = true;
-                    rawUntil = now + RAW_MS;
-                    gate.hold(now);
-                    if (connLabel.length() > 0) setState(3, "연결됨 · 엿듣는 중(ATMA " + filter + ")");
-                } catch (IOException ex) {
-                    rawStep++;
-                    if (rawStep >= RAW_FILTERS.length) { rawDone = true; rawStep = 0; }
-                    notifyLine("obd ▲ 진단 필터 " + f + " 실패: " + shortMsg(ex));
-                    if (connLabel.length() > 0) setState(3, connLabel);
-                    return;
-                } catch (RuntimeException ex) {
-                    rawDone = true;
-                    rawStep = 0;
-                    notifyLine("obd ▲ 진단 필터 " + f + " 오류: " + shortMsg(ex));
-                    if (connLabel.length() > 0) setState(3, connLabel);
-                    return;
-                }
-            } else {
-                if (!retry.ready(now)) return;
-                try {
-                    String filter = e.monitorStart(retry.narrow());
-                    now = SystemClock.elapsedRealtime();
-                    retry.started(now, filter);
-                    sniffer.reset();
-                    sniffStarted = true;
-                    if (connLabel.length() > 0) setState(3, "연결됨 · 엿듣는 중(ATMA " + filter + ")");
-                } catch (IOException ex) {
-                    sniffBroken = true;
-                    gate.abort(now);
-                    notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
-                    if (connLabel.length() > 0) setState(3, connLabel);
-                    return;
-                } catch (RuntimeException ex) {
-                    sniffBroken = true;
-                    gate.abort(now);
-                    notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
-                    if (connLabel.length() > 0) setState(3, connLabel);
-                    return;
-                }
+            if (!retry.ready(now)) return;
+            try {
+                String filter = e.monitorStart(retry.narrow());
+                now = SystemClock.elapsedRealtime();
+                retry.started(now, filter);
+                sniffer.reset();
+                sniffStarted = true;
+                if (connLabel.length() > 0) setState(3, "연결됨 · 엿듣는 중(ATMA " + filter + ")");
+            } catch (IOException ex) {
+                sniffBroken = true;
+                gate.abort(now);
+                notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
+                if (connLabel.length() > 0) setState(3, connLabel);
+                return;
+            } catch (RuntimeException ex) {
+                sniffBroken = true;
+                gate.abort(now);
+                notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
+                if (connLabel.length() > 0) setState(3, connLabel);
+                return;
             }
         }
         try {
@@ -1003,12 +974,16 @@ final class ObdLink implements Elm.Pipe {
                 if (line.trim().equals("?")) {
                     // ATMA를 모르는 어댑터: 다음 요청도 '?'만 받게 되므로 엿듣기를 끈다
                     unsupported = true;
-                    if (!rawPhase) sniffBroken = true;
+                    sniffBroken = true;
                     break;
                 }
-                if (rawSniff && rawLines < RAW_MAX && Sniffer.isObdLine(line)) {
+                if (rawSniff && rawLines < RAW_MAX && Sniffer.isRawLine(line)) {
                     rawLines++;
                     notifyLine("obd raw " + clip(line.trim(), 160));
+                    if (rawLines == RAW_MAX && !rawCapped) {
+                        rawCapped = true;
+                        notifyLine("obd raw 상한 " + RAW_MAX + "줄 도달 → 이 연결의 원문 기록 중단");
+                    }
                 }
                 Sniffer.Msg m = sniffer.feed(line, t);
                 gate.line(t, sniffer.activity());
@@ -1017,39 +992,15 @@ final class ObdLink implements Elm.Pipe {
                     if (sniffLogged.add(m.key)) {
                         notifyLine("obd sniff " + keyName(m.key) + " " + m.d.length + "B");
                     }
-                    deliverSniff(m.key, m.d, t);
+                    // 일반 CAN은 같은 ID를 25Hz 이하로만 UI에 넘긴다. OBD 응답은 그대로 전달.
+                    if (m.key >= 0x800 || t - canAt[m.key] >= CAN_MS) {
+                        if (m.key < 0x800) canAt[m.key] = t;
+                        deliverSniff(m.key, m.d, t);
+                    }
                 }
                 if (t >= until) break;
             }
             now = SystemClock.elapsedRealtime();
-            if (rawPhase) {
-                if (unsupported) {
-                    e.monitorAbort();
-                    sniffStarted = false;
-                    rawPhase = false;
-                    rawDone = true;
-                    rawStep = 0;
-                    gate.hold(now);
-                    notifyLine("obd ▲ 진단 필터는 ATMA를 모름 → 보통 엿듣기로");
-                    if (connLabel.length() > 0) setState(3, connLabel);
-                } else if (!e.monitoring()) {
-                    e.monitorAbort();
-                    sniffStarted = false;
-                    rawPhase = false;
-                    rawStep++;
-                    if (rawStep >= RAW_FILTERS.length) { rawDone = true; rawStep = 0; }
-                    gate.hold(now);
-                } else if (now >= rawUntil) {
-                    e.monitorStop();
-                    sniffStarted = false;
-                    rawPhase = false;
-                    rawStep++;
-                    if (rawStep >= RAW_FILTERS.length) { rawDone = true; rawStep = 0; }
-                    gate.hold(SystemClock.elapsedRealtime());
-                    if (connLabel.length() > 0) setState(3, connLabel);
-                }
-                return;
-            }
             if (unsupported) {
                 e.monitorAbort();
                 notifyLine("obd ▲ 이 어댑터는 ATMA 엿듣기를 지원하지 않음");

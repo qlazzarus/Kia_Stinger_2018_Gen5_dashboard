@@ -33,7 +33,7 @@ size() {
     echo $4
 }
 
-# drive_20261228_083000.csv goes to 2026-12/, everything else to log/
+# drive_20261228.csv (or drive_20261228_2.csv) goes to 2026-12/, everything else to log/
 target() {
     n=${1##*/}
     case $n in
@@ -43,16 +43,11 @@ target() {
 }
 
 # Lists in $todo the files that have more data than their copy on the card.
-# After the first round only the two newest drive files can still grow, but signal
-# logs are copied every round too so the current connection log is not left behind.
+# v3.3: drive files are one per day (drive_YYYYMMDD[_n].csv), so check every drive and sig file.
 look() {
     todo=
     for d in /data/media/0/Android/data/$PKG/files /data/data/$PKG/files; do
-        set -- $d/drive/drive_*.csv
-        if [ $first = 0 ]; then
-            while [ $# -gt 2 ]; do shift; done
-        fi
-        set -- "$@" $d/log/sig_*.csv
+        set -- $d/drive/drive_*.csv $d/log/sig_*.csv
         for f in "$@"; do
             [ -f "$f" ] || continue
             target "$f"
