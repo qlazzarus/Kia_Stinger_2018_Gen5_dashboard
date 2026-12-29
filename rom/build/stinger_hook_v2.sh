@@ -28,7 +28,21 @@ ensure_device() {
     log "device pass mode=$(getprop sys.usb.mode) cfg=$(getprop persist.sys.usb.config) adbd=$(getprop init.svc.adbd)"
 }
 
+# v3.4.1: 부팅 8초 뒤 두 번째 확인 때 USB가 이미 순정 host/CarPlay 상태면
+# setusbmode host를 다시 부르지 않는다. 같은 모드로 다시 바꾸는 순간 그때 꽂혀 있던
+# 아이폰의 CarPlay USB 연결이 끊긴다(12:30:17 아이폰 연결 -> 12:30:21 사라짐).
+host_ok() {
+    [ "$(getprop sys.usb.mode)" = "usb_host" ] &&
+    [ "$(getprop persist.sys.usb.config)" = "iap2,ncm" ] &&
+    [ "$(getprop init.svc.adbd)" != "running" ] &&
+    [ ! -e /data/ATSON ] && [ ! -e /data/system/usb_mode.dat ]
+}
+
 ensure_host() {
+    if host_ok; then
+        log "host already ok mode=$(getprop sys.usb.mode) cfg=$(getprop persist.sys.usb.config) adbd=$(getprop init.svc.adbd)"
+        return 0
+    fi
     stop adbd
     rm -f /data/ATSON /data/system/usb_mode.dat
     setprop persist.sys.usb.config iap2,ncm

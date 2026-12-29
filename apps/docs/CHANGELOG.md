@@ -421,6 +421,16 @@ B안으로 확정한 기능이다. 시동이 켜져 있는 동안 OBD(Bluetooth/
 - **버전**: versionCode 25 / versionName 3.4. APK SHA-256 `EAE3B2BC9A9506551B8BDB63347DFB626C2625424691BDDE6388CF5CF8E16E7B`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.3 E: 파일은 임시 `dashboard-v3.3-E-backup.apk`). GitHub `main`·`double-obd`에 v3.4를 올렸다.
 - **실차 확인 필요**: 시동 ON 후 60초 무연결 종료, 주행 중 연결 해제 60초 종료, 재연결 리셋, 종료 뒤 액티비티·플로팅 창·서비스·프로세스가 남지 않는지, 다음 부팅에서 다시 실행되는지.
 
+> 2026-12-29 추가: 부팅 훅의 불필요한 두 번째 `setusbmode host`가 CarPlay USB 연결을 끊는 문제를 수정했다(0t절). APK는 v3.4 그대로다.
+
+## 0t. 부팅 훅 CarPlay USB 재전환 수정 (2026-12-29, APK 변경 없음)
+
+증상: 2026-12-29 12:30 부팅 로그에서 아이폰(`05AC:12A8`)이 12:30:17 USB에 나타났다가 12:30:21 사라졌다. 부팅 훅은 부팅 직후와 8초 뒤에 `ensure_host`를 두 번 부르는데, 첫 번째 `host pass`(약 12:30:10) 뒤 8초 대기 + 3초(`sleep 2` + `setusbmode host` + `sleep 1`) 뒤 두 번째 `setusbmode host`가 약 12:30:21에 실행된다. USB가 이미 host/CarPlay 상태인데 같은 모드로 다시 바꾸면서 그 순간 연결 중이던 아이폰의 CarPlay USB 연결이 끊기고, 내비/아이폰이 "정품 케이블" 안내를 띄울 수 있다.
+
+- **수정(`stinger-dashboard/sd-card/stinger_hook.sh`, `build/stinger_hook_v2.sh`, `E:\stinger_hook.sh`)**: `host_ok()`를 추가해 `sys.usb.mode=usb_host`, `persist.sys.usb.config=iap2,ncm`, `init.svc.adbd != running`, `/data/ATSON`·`/data/system/usb_mode.dat` 없음이 모두 맞으면 `ensure_host`가 `host already ok ...`만 로그에 남기고 끝난다. 두 번째 확인 때 이미 정상이면 `setprop`/`setusbmode host`를 다시 하지 않는다. 기본-adb와 경쟁해 device/다른 설정으로 바뀐 경우에만 다시 host로 복원한다.
+- **APK 변경 없음**: v3.4(versionCode 25, SHA-256 `EAE3B2BC9A9506551B8BDB63347DFB626C2625424691BDDE6388CF5CF8E16E7B`) 그대로. 이전 `E:\stinger_hook.sh`는 임시 `stinger_hook-v3.4-E-backup.sh`로 백업했다.
+- **실차 확인 필요**: 아이폰을 꽂은 채 부팅해도 CarPlay가 유지되는지, 새 `hook.log`에 `host already ok` 또는 `host pass`만 있고 불필요한 재전환이 없는지. 계속 "정품 케이블"이면 새 부팅 로그의 `hook.log`(ADB_ON 없음·host 설정), `sig_*.csv`의 `obd usb list 05AC:12A8`, OBD 설정에서 USB OBD가 선택돼 있지 않은지 확인한다.
+
 ## 1. 무엇을 바꿨나 (요약)
 
 ### 배경
