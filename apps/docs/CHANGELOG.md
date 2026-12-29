@@ -379,7 +379,7 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 - 진단: `State.sniffRaw`(기본 켜짐). 엿듣기(ATMA) 중 ㉠ 연결당 한 번 7A8·7CE를 5초씩 엿보고(`Elm.monitorStartRaw`) ㉡ 보통 엿듣기에서는 OBD 헤더 원문을 `obd raw …`로 남긴다(연결당 1200줄 상한). `SniffGate.hold`로 진단 엿보기 동안 조기 재시도를 막는다. `22ECD0`은 연결 때 한 번 물어 `obd probe 22ECD0 …`로 원문만 남긴다(12-28 REFUSED 31, 폴링 안 함).
 - 엿듣기 중 다른 진단기의 22ED27 응답으로 배터리 전압·전류·온도까지 갱신되고, 7A8 엿보기에서 22C00B 응답을 잡으면 TPMS도 갱신된다. 충돌 위험 때문에 엿듣는 동안 우리가 능동 요청을 섞지 않는 원칙은 그대로다.
 - 시험: CoreTest **1076 checks, 0 failed**, 로그 재생 **224 checks, 0 failed**.
-- 버전: versionCode 23 / versionName 3.2. APK SHA-256 `211C6C9694E81DD71B423ED42486079AC5F5697EB8E57FEE99D5B9C8D07C3885`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.1 E: 파일은 임시 `dashboard-v3.1-E-backup.apk`). GitHub `main`·`double-obd`는 v3.0(`eed788bb…`) 그대로다.
+- 버전: versionCode 23 / versionName 3.2. APK SHA-256 `211C6C9694E81DD71B423ED42486079AC5F5697EB8E57FEE99D5B9C8D07C3885`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.1 E: 파일은 임시 `dashboard-v3.1-E-backup.apk`). GitHub `main`·`double-obd`에 v3.2를 올렸다(릴리스 커밋 `d5ccc0753bb4c1470ed7e0901b1085b857dc49ad`, 원격 `apps/dashboard.apk` SHA-256 일치 확인).
 
 ## 1. 무엇을 바꿨나 (요약)
 
@@ -609,7 +609,7 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 - 버전: versionCode 23, versionName 3.2, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
 - SHA-256: `211C6C9694E81DD71B423ED42486079AC5F5697EB8E57FEE99D5B9C8D07C3885`
 - 빌드마다 SHA-256이 달라진다(두 빌드를 풀어 비교: `classes.dex`·`MANIFEST.MF`·`.SF`·`.RSA` 바이트는 같고 zip 항목 시각만 다름). 해시는 최종 파일 기준으로 적는다.
-- `E:\dashboard.apk`(SD카드)에 v3.2를 넣었다(이전 v3.1 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.1-E-backup.apk`로 백업). GitHub `main`·`double-obd`는 v3.0 그대로다.
+- `E:\dashboard.apk`(SD카드)에 v3.2를 넣었다(이전 v3.1 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.1-E-backup.apk`로 백업). GitHub `main`·`double-obd`에 v3.2를 올렸다(릴리스 커밋 `d5ccc0753bb4c1470ed7e0901b1085b857dc49ad`, 원격 `apps/dashboard.apk` SHA-256 일치 확인).
 - `pctest.ps1`은 블루투스·USB 가짜 클래스가 없어 컴파일되지 않는다. `build.ps1`은 CoreTest와 APK 빌드만 한다.
 
 ---
