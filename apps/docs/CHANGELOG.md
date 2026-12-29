@@ -395,7 +395,7 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 - 엿듣기 중에도 22ED27은 다른 진단기 원문으로 **2.2A / 14.495~14.52V / 5.0°C / SOC 62 / SOH 92 / 90Ah**가 들어와 v3.2 배터리 해독이 재확인됐다.
 
 ### 바꾼 것
-- **전체 CAN 엿듣기(ATMA ALL)**: `Elm.monitorStart`가 `ATCRA`(인자 없음) 또는 `ATAR`로 CAN 수신 필터를 기본(전체)으로 되돌리고 `ATMA`를 보낸다. 이 명령을 거절하는 어댑터만 `7EX` → `7E8`로 물러나고, 버퍼 넘침 등으로 ATMA가 자주 끊기면 `SniffRetry`가 `7E8`로 좁힌다. 7A8/7CE를 따로 5초씩 엿보던 창은 전체 수신에 포함되므로 없앴다.
+- **전체 CAN 엿듣기(ATMA ALL)**: `Elm.monitorStart`가 먼저 `ATCM000`(CAN 마스크 0=모든 ID 통과)을 보내고, 이를 거절하는 어댑터는 `ATCRA`(인자 없음) 또는 `ATAR`로 수신 필터를 기본(전체)으로 되돌린 뒤 `ATMA`를 보낸다. 이 명령을 거절하는 어댑터만 `7EX` → `7E8`로 물러나고, 버퍼 넘침 등으로 ATMA가 자주 끊기면 `SniffRetry`가 `7E8`로 좁힌다. 7A8/7CE를 따로 5초씩 엿보던 창은 전체 수신에 포함되므로 없앴다.
 - **일반 CAN 디코딩**: `Sniffer`가 11비트 CAN 프레임(29비트·잡음 줄 거부)을 받아 `0x316`(RPM)·`0x329`(냉각수)·`0x492`(부스트·엔진오일)를 `Model.frame`에 넣는다. 값은 기존 CAN 대체 출처가 읽는다: `0x316` 데이터[2..3] 리틀엔디언×0.25 rpm, `0x329` 데이터[1]×0.75−48°C, `0x492` `F_BOOST`·데이터[4]×0.75−40°C. OBD 값이 살아 있으면 OBD 우선, 2.5초 넘게 오래되면 CAN 대체가 표시된다. 일반 CAN은 같은 ID를 25Hz 이하로만 UI에 전달.
   - 자리·식 근거: `MICOM_GATE_REPORT.md` 3.3절(`0x8861`→`0x316`, `b4..b5=b5<<8|b4`; `0x8862`→`0x329`, `b3=TempEng`; `0x8866`→`0x492`, `b4[7:4]..b5=BstPre`, `b6=EngOilTemp`)와 opendbc/CarGeek(`0x316` `16|16@1+ ×0.25`). **이 차 OBD 포트의 실제 `0x316` 원문과 OBD 010C 대조는 다음 주행 로그로 확인할 항목**이다.
 - **진단 로그**: `obd raw`가 OBD 헤더와 일반 11비트 CAN 원문을 모두 남긴다. 연결당 상한 1200→**12000줄**이고, 상한에 닿으면 `obd raw 상한 12000줄 도달 …` 한 줄을 남긴 뒤 그 연결의 원문 기록만 멈춘다.
@@ -405,8 +405,8 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
   - 신호: `StingerDash/log/sig_20261229.csv`. 재연결·재시작에도 이어 쓰고 8MB를 넘을 때만 `_2`·`_3`으로 넘긴다(sig는 헤더가 없다).
   - `CsvName`이 `_1`~`_999`만 번호로 보고 v3.2 이전 `_HHMMSS` 파일은 번호로 세지 않는다(같은 날 옛 파일에 잘못 이어 쓰지 않게).
   - `stinger_log.sh`는 최신 2개 주행 파일 제한을 없애 모든 `drive_*.csv`와 `sig_*.csv`를 크기 비교하고, `Recorder.sdCheck`도 모든 주행 파일을 확인한다. 기존 파일은 합치거나 지우지 않는다.
-- **시험**: CoreTest **1109 checks, 0 failed**, 로그 재생 **248 checks, 0 failed** (19개 로그, 새 `sig_20261229_123013.csv` 포함).
-- **버전**: versionCode 24 / versionName 3.3. APK SHA-256 `0C43ADE8FC47B475CE4E7B06E4F3C662243CD1DA486D9630C32A616F84169D8A`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.2 E: 파일은 임시 `dashboard-v3.2-E-backup.apk`). GitHub `main`·`double-obd`에 v3.3을 올렸다.
+- **시험**: CoreTest **1110 checks, 0 failed**, 로그 재생 **248 checks, 0 failed** (19개 로그, 새 `sig_20261229_123013.csv` 포함).
+- **버전**: versionCode 24 / versionName 3.3. APK SHA-256 `34F5340A41A5124BEE37E4E09B3B96DC28C03BF9C32BAA2DABF2BCECB8F40792`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.2 E: 파일은 임시 `dashboard-v3.2-E-backup.apk`). GitHub `main`·`double-obd`에 v3.3을 올렸다.
 
 ## 1. 무엇을 바꿨나 (요약)
 
@@ -631,10 +631,10 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 ## 4. 빌드 결과
 
 - 명령: `powershell -ExecutionPolicy Bypass -File app\build.ps1`
-- CoreTest: **1109 checks, 0 failed** (v3.2 1076 checks), 로그 재생(`replay.ps1`): **248 checks, 0 failed** (v3.2 224 checks; 새 12:30 로그 포함 19개 파일)
+- CoreTest: **1110 checks, 0 failed** (v3.2 1076 checks), 로그 재생(`replay.ps1`): **248 checks, 0 failed** (v3.2 224 checks; 새 12:30 로그 포함 19개 파일)
 - APK: `stinger-dashboard/dashboard.apk` (= `app/out/dashboard.apk`)
 - 버전: versionCode 24, versionName 3.3, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
-- SHA-256: `0C43ADE8FC47B475CE4E7B06E4F3C662243CD1DA486D9630C32A616F84169D8A`
+- SHA-256: `34F5340A41A5124BEE37E4E09B3B96DC28C03BF9C32BAA2DABF2BCECB8F40792`
 - 빌드마다 SHA-256이 달라진다(두 빌드를 풀어 비교: `classes.dex`·`MANIFEST.MF`·`.SF`·`.RSA` 바이트는 같고 zip 항목 시각만 다름). 해시는 최종 파일 기준으로 적는다.
 - `E:\dashboard.apk`(SD카드)에 v3.3을 넣었다(이전 v3.2 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.2-E-backup.apk`로 백업). `E:\stinger_log.sh`도 v3.3 스크립트로 바꿨다(이전 파일은 임시 `stinger_log-v3.2-E-backup.sh`). GitHub `main`·`double-obd`에 v3.3을 올렸다.
 - `pctest.ps1`은 블루투스·USB 가짜 클래스가 없어 컴파일되지 않는다. `build.ps1`은 CoreTest와 APK 빌드만 한다.

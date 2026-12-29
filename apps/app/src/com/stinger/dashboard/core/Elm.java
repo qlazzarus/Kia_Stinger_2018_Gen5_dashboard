@@ -172,8 +172,9 @@ public final class Elm {
         fcSet = false;
         String filter = null;
         if (!narrow) {
-            // ATCRA without arguments (or ATAR) restores the default receive filter: receive all CAN IDs.
-            if (ok("ATCRA") || ok("ATAR")) filter = "ALL";
+            // ATCM000 makes every CAN mask bit "don't care" so ATMA receives all IDs. If the clone rejects it,
+            // fall back to ATCRA/ATAR (restore the default receive filter).
+            if (ok("ATCM000") || ok("ATCRA") || ok("ATAR")) filter = "ALL";
         }
         if (filter == null) {
             if (!narrow && ok("ATCRA7EX")) filter = "7EX";

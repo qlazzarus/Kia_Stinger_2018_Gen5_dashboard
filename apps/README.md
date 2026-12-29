@@ -6,8 +6,8 @@
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
 - 현재 릴리스: **v3.3 (versionCode 24)** — [`dashboard.apk`](dashboard.apk)
-- APK SHA-256: `0C43ADE8FC47B475CE4E7B06E4F3C662243CD1DA486D9630C32A616F84169D8A`
-- CoreTest: **1109 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV 이름/헤더 시험 포함
+- APK SHA-256: `34F5340A41A5124BEE37E4E09B3B96DC28C03BF9C32BAA2DABF2BCECB8F40792`
+- CoreTest: **1110 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV 이름/헤더 시험 포함
 - 로그 재생 시험: 실제 `sig_*.csv` 19개 **248 checks, 0 failed** (`app/replay.ps1`)
 
 ## 구성
@@ -60,7 +60,7 @@ SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2
 - 내비 메시지(`0x8610`·`0x84D6`·`0x84ED`·`0x84D7`·`0x84D5`·`0x84FA`)로는 속도·시동/엔진 상태·누적거리·주행가능거리·변속 레버·외기온·드라이브 모드 코드만 받습니다.
   0x5D7의 평균 연비 자리는 2026-12-28 로그 138건 모두 0이었고, 엔진 CAN(`0x88xx`)은 오지 않습니다. 그래서 RPM·냉각수·부스트·DPF·TPMS 등은 OBD 어댑터가 필요합니다.
 - v3.3 기본 출처는 OBD이고 `0x88xx`를 거치는 CAN(0x316·0x329·0x492·0x200·0x111·0x112·0x545·0x547·0x549·0x593)은 뒤의 대체입니다(0x492 `DpfLampStat`은 직접 고를 때만). 엿듣기(ATMA ALL) 중에는 11비트 CAN에서 직접 받은 0x316(RPM)·0x329(냉각수)·0x492(부스트·엔진오일)가 대체 출처로 들어옵니다. `시동 후 연비`와 `계기판 평균 연비`는 별도 항목·CSV 열이며 서로 대체하지 않습니다.
-- 다른 OBD 진단기 공존(v2.2~v3.3): 응답에 남의 프레임이 섞이면 즉시 능동 요청을 멈추고 ELM327 `ATMA`로 엿듣습니다. v3.3은 `ATCRA`(인자 없음)/`ATAR`로 수신 필터를 풀어 **전체 11비트 CAN(ATMA ALL)**을 받습니다(어댑터가 거절하면 7EX → 7E8, 버퍼 넘침이 잦으면 7E8로 좁힘).
+- 다른 OBD 진단기 공존(v2.2~v3.3): 응답에 남의 프레임이 섞이면 즉시 능동 요청을 멈추고 ELM327 `ATMA`로 엿듣습니다. v3.3은 `ATCM000`(마스크 0)으로 모든 CAN ID를 통과시켜 **전체 11비트 CAN(ATMA ALL)**을 받습니다(이를 거절하면 `ATCRA`(인자 없음)/`ATAR` → 7EX → 7E8, 버퍼 넘침이 잦으면 7E8로 좁힘).
   다른 OBD 통신이 10초 끊기면 능동 요청 1회 재시도(연속 충돌 시 20→40→60초). 엿듣기 중 OBD 7E0~7EF 응답과 일반 CAN 0x316(RPM)·0x329(냉각수)·0x492(부스트·오일)를 같은 값 자리에 넣고, OBD·일반 11비트 CAN 원문을 `obd raw`로 남깁니다(연결당 12000줄 상한, 상한 도달 시 한 줄 기록). 상세·실차 확인 항목은 [`docs/DOUBLE_OBD.md`](docs/DOUBLE_OBD.md)
 - UI 강화(v2.3~v3.0): `신호 확인 → 연결`에서 `UI 강화`를 켜면 수치에 따라 바와 숫자가 강조됩니다(기본 꺼짐, 설정 저장).
   RPM 오름(주황)/내림(파랑)/고회전(빨강), 부스트·DPF 잔량 바 구간 색과 끝 띠·잔상(둘 다 막대 색을 따라감), 냉각수 정상 85~95°C 밖 강조, 에코 화면 등급 색·막대 강조.
@@ -152,12 +152,12 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 
 ## v3.3 변경 요약
 
-- **전체 CAN 엿듣기(ATMA ALL)**: `ATCRA`(인자 없음)/`ATAR`로 필터를 풀고 `ATMA`. 실패 시 7EX→7E8, 버퍼 넘침 잦으면 7E8.
+- **전체 CAN 엿듣기(ATMA ALL)**: `ATCM000`(마스크 0)을 먼저 보내고, 거절 시 `ATCRA`(인자 없음)/`ATAR`로 필터를 풀고 `ATMA`. 실패 시 7EX→7E8, 버퍼 넘침 잦으면 7E8.
 - **CAN 대체 값**: `0x316` data[2..3] LE×0.25 rpm, `0x329` data[1]×0.75−48°C, `0x492` 부스트·data[4]×0.75−40°C 오일. OBD가 살아 있으면 OBD 우선, 2.5초 넘게 오래되면 CAN 대체. 일반 CAN은 같은 ID 25Hz 이하 전달.
 - **진단**: `obd raw` OBD+일반 CAN 원문 12000줄/연결, 상한 도달 기록. 7A8/7CE 5초 창 제거(전체 수신에 포함).
 - **UI**: OBD 연결/엿듣기 중 "OBD 어댑터 필요" 오탐 제거, `기록 중 · 수신 N/51 · 확인 M/51`, 엿듣기 중 RPM 대기 안내.
 - **하루 CSV**: `drive_날짜.csv`·`sig_날짜.csv` 이어 쓰기, 헤더 변경/8MB 시 `_2`, 옛 `_HHMMSS` 파일과 구분.
-- 검증: CoreTest **1109 checks, 0 failed**, 로그 재생 **248 checks, 0 failed**. 버전 versionCode 24 / versionName 3.3. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0r절
+- 검증: CoreTest **1110 checks, 0 failed**, 로그 재생 **248 checks, 0 failed**. 버전 versionCode 24 / versionName 3.3. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0r절
 
 ## v3.2 변경 요약
 

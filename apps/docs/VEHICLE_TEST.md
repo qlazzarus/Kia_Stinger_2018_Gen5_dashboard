@@ -116,10 +116,10 @@
 ## 3-10. v3.3 반영 (2026-12-29, 전체 CAN 엿듣기·RPM 복구·하루 CSV)
 
 - 원인: 12-29 12:38:42 몬스터게이지 동시 사용으로 ATMA 7EX 전환 후, 그 진단기가 010C/010B/0110/015E/0105를 묻지 않아 rpm/boost/flow/coolant/load가 빈칸. 15초 뒤 OBD 연결 중인데도 "OBD 어댑터 필요" 오탐. "확인한 값 0/51"은 사용자 확인 표시 수였다.
-- v3.3: 엿듣기 필터를 풀어 전체 11비트 CAN(ATMA ALL) 수신. `Sniffer`가 0x316(RPM)·0x329(냉각수)·0x492(부스트·엔진오일)를 `Model` 대체 출처로 전달. `obd raw` 12000줄/연결·상한 기록. OBD 연결 중 `noEngineSignal` 거짓. 신호 확인 하단 `수신 N/51 · 확인 M/51`.
+- v3.3: `ATCM000`(마스크 0, 실패 시 `ATCRA` 인자 없음/`ATAR`)으로 엿듣기 필터를 풀어 전체 11비트 CAN(ATMA ALL) 수신. `Sniffer`가 0x316(RPM)·0x329(냉각수)·0x492(부스트·엔진오일)를 `Model` 대체 출처로 전달. `obd raw` 12000줄/연결·상한 기록. OBD 연결 중 `noEngineSignal` 거짓. 신호 확인 하단 `수신 N/51 · 확인 M/51`.
 - CSV: 하루 한 파일 `drive_yyyyMMdd.csv`·`sig_yyyyMMdd.csv` 이어 쓰기, 헤더 변경 시 `_2`, 신호 8MB 시 `_2`. `stinger_log.sh`·`Recorder.sdCheck`는 모든 파일 확인.
-- CoreTest **1109 checks, 0 failed**, 로그 재생 **248 checks, 0 failed**(19개 로그).
-- **실차 미검증**: `ATCRA`(인자 없음)/`ATAR` 수용, ATMA ALL에서 0x316 원문과 RPM 일치, 버퍼 넘침 시 7E8 전환, 0x329/0x492 값, 하루 CSV 실제 이어 쓰기.
+- CoreTest **1110 checks, 0 failed**, 로그 재생 **248 checks, 0 failed**(19개 로그).
+- **실차 미검증**: `ATCM000`/`ATCRA`(인자 없음)/`ATAR` 수용, ATMA ALL에서 0x316 원문과 RPM 일치, 버퍼 넘침 시 7E8 전환, 0x329/0x492 값, 하루 CSV 실제 이어 쓰기.
 
 ## 3-8. 아래는 v2.0 로그에서 남은 문제 (참고)
 
