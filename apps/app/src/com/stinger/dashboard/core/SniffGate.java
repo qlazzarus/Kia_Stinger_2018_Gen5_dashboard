@@ -21,7 +21,7 @@ public final class SniffGate {
     /** 부딪힘 없이 이만큼 능동 폴링을 이어 가면 백오프 단계를 0으로 되돌린다. */
     public static final long RESET_MS = 30000;
 
-    private boolean sniffing;
+    private boolean sniffing, bumped;
     private int level;
     private long sniffAt, lastObdAt, retryAt, activeAt;
 
@@ -32,6 +32,7 @@ public final class SniffGate {
     /** 연결이 끊기거나 새로 맺어질 때. */
     public void reset() {
         sniffing = false;
+        bumped = false;
         level = 0;
         sniffAt = lastObdAt = retryAt = 0;
         activeAt = Long.MIN_VALUE / 4;
@@ -69,16 +70,30 @@ public final class SniffGate {
      * 재개한 지 HOLD_MS 안에 또 부딪히면 백오프 단계를 하나 올린다.
      */
     public void foreign(long now) {
-        if (now - activeAt <= HOLD_MS) level = Math.min(level + 1, 3);
+        if (sniffing) {
+            // 이미 엿듣는 중이면 같은 충돌을 다시 세지 않고 조용함 타이머만 늦춘다
+            lastObdAt = now;
+            retryAt = now + quiet();
+            return;
+        }
         sniffing = true;
         sniffAt = now;
         lastObdAt = now;
+        bumped = now - activeAt <= HOLD_MS;
+        if (bumped) level = Math.min(level + 1, 3);
         retryAt = now + quiet();
     }
 
     /** ATMA에서 읽은 줄 하나. obdActivity가 참이면 다른 진단기의 OBD 요청/응답이었다는 뜻이다. */
     public void line(long now, boolean obdActivity) {
         if (!sniffing || !obdActivity) return;
+        lastObdAt = now;
+        retryAt = now + quiet();
+    }
+
+    /** 진단용 원문 엿보기처럼 ATMA를 잠시 더 붙잡을 때. 다른 OBD 통신을 본 것과 같이 재시도 시각을 미룬다. */
+    public void hold(long now) {
+        if (!sniffing) return;
         lastObdAt = now;
         retryAt = now + quiet();
     }
@@ -95,13 +110,15 @@ public final class SniffGate {
     /** ATMA를 빠져나와 능동 모드로 돌아간다. */
     public void resume(long now) {
         sniffing = false;
+        bumped = false;
         activeAt = now;
     }
 
     /** 엿듣기를 시작하지 못했거나 그만둘 때. 능동 모드로 돌아가고 단계는 올린다. */
     public void abort(long now) {
-        if (sniffing) level = Math.min(level + 1, 3);
+        if (sniffing && !bumped) level = Math.min(level + 1, 3); // foreign()가 이미 올린 경우 두 번 올리지 않는다
         sniffing = false;
+        bumped = false;
         activeAt = now;
     }
 }

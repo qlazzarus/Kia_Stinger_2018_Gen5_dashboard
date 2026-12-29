@@ -3,6 +3,7 @@ import com.stinger.dashboard.core.*;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Properties;
 import java.util.Set;
 
@@ -704,15 +705,38 @@ public class CoreTest {
         is("starts at most", 6, starts);
         is("over within", true, t < 15000);
 
-        // 30초 넘게 들은 뒤 끝난 것은 연속 실패가 아니다
+        // 30초 넘게 들은 세션도 연결당 시작 횟수 상한(MAX*2)은 넘지 않는다
         r.reset();
         is("reset widens", false, r.narrow());
+        int longRuns = 0;
         for (int i = 0; i < 20; i++) {
             while (!r.ready(t)) t += 10;
             r.started(t, "7EX");
             t += 30000;
-            is("long run " + i, SniffRetry.AGAIN, r.drop(t));
+            longRuns++;
+            int act = r.drop(t);
+            is("long run " + i, i < SniffRetry.MAX * 2 - 1 ? SniffRetry.AGAIN : SniffRetry.STOP, act);
+            if (act == SniffRetry.STOP) break;
         }
+        is("long runs capped", SniffRetry.MAX * 2, longRuns);
+        // 31초마다 스스로 끊기는 어댑터도 6번 시작하고 멈춘다
+        r.reset();
+        t = 1000;
+        int periodic = 0;
+        for (int i = 0; i < 50; i++) {
+            while (!r.ready(t)) t += 10;
+            r.started(t, "7EX");
+            t += 31000;
+            int act = r.drop(t);
+            periodic++;
+            if (act == SniffRetry.STOP) break;
+        }
+        is("periodic drops capped", SniffRetry.MAX * 2, periodic);
+        is("stop not ready", false, r.ready(Long.MAX_VALUE / 8));
+        // STOP 뒤 reset()해야 다시 시작한다
+        r.reset();
+        is("reset after stop widens", false, r.narrow());
+        is("reset after stop ready", true, r.ready(0));
         // 짧은 엿듣기를 우리가 끝내는 것으로는 실패가 지워지지 않는다
         r.reset();
         for (int i = 0; i < 2; i++) {
@@ -730,6 +754,212 @@ public class CoreTest {
             r.started(t, "7E8");
             is("already narrow " + i, i < 2 ? SniffRetry.AGAIN : SniffRetry.STOP, r.drop(t + 100));
         }
+    }
+
+    /** v3.1 감사 수정: 폴링 기아·NRC·스니핑 경계·시간역행·센티널·연료 점프 회귀 시험. */
+    static void audit() {
+        // 1) 마지막 fast(0104)가 백오프여도 COOL 같은 slow가 한 바퀴마다 선택된다
+        Set<Integer> w = new LinkedHashSet<Integer>(java.util.Arrays.asList(
+            Obd.RPM, Obd.MAP, Obd.MAF, Obd.FLOW, Obd.DPF, Obd.LOAD, Obd.COOL));
+        Poll p = new Poll();
+        long now = 0;
+        int loadFails = 0, coolAfter = 0, coolAt = 0, nextCool = -1;
+        for (int k = 0; k < 2000; k++) {
+            Obd.Req r = p.next(w, now);
+            if (r == null) { now += 10; continue; }
+            if (r.key == Obd.LOAD) {
+                if (loadFails < 2) loadFails++;
+                p.done(r, Elm.NONE, now);
+            } else {
+                if (r.key == Obd.COOL) { coolAfter++; coolAt = k; if (k > nextCool) nextCool = k + 30; }
+                p.done(r, Elm.OK, now);
+            }
+            now += 100;
+        }
+        is("poll slow not starved", true, coolAfter >= 20);   // 200초 동안 대략 30~40회
+        // 2) 거절은 연속 두 번일 때만 never
+        Poll pr = new Poll();
+        Set<Integer> co = new HashSet<Integer>(java.util.Arrays.asList(Obd.COOL));
+        Obd.Req q = pr.next(co, 0); pr.done(q, Elm.REFUSED, 0);
+        q = pr.next(co, 3000); pr.done(q, Elm.BUS, 3000);
+        q = pr.next(co, 6000); pr.done(q, Elm.REFUSED, 6000);
+        is("refused not consecutive", false, pr.never(Obd.COOL));
+        q = pr.next(co, 9000); pr.done(q, Elm.REFUSED, 9000);
+        is("refused consecutive", true, pr.never(Obd.COOL));
+
+        // 3) Elm NRC: 0x21/0x22/0x78은 일시, 0x31만 REFUSED; OK가 뒤에 오면 code 초기화
+        for (String h : new String[] {"7E8037F0121\r", "7E8037F0122\r", "7E8037F0178\r"}) {
+            Elm.Reply r = Elm.parse(h, Obd.get(Obd.RPM));
+            is("nrc transient " + h.trim(), Elm.NONE, r.state);
+        }
+        is("nrc 31 refused", Elm.REFUSED, Elm.parse("7E8037F0131\r", Obd.get(Obd.RPM)).state);
+        Elm.Reply rr = Elm.parse("7E8037F0131\r7E803410C1F40\r", Obd.get(Obd.RPM));
+        is("ok clears code state", Elm.OK, rr.state);
+        eq("ok clears code", 0, rr.code);
+        Elm.Reply shortR = Elm.parse("7E803410C\r", Obd.get(Obd.RPM));
+        is("short 41 is bad", Elm.BAD, shortR.state);
+        is("short 41 not foreign", false, shortR.foreign);
+
+        // 4) Sniffer: 비-OBD 헤더, 빈 41, 단일 프레임 뒤 stale 이어짐, 9바이트 거부
+        Sniffer s = new Sniffer();
+        is("sniff non-obd single ignored", null, s.feed("545 06 41 0C 1F 40 00 00", 1000));
+        is("sniff non-obd activity false", false, s.activity());
+        s = new Sniffer();
+        s.feed("545 10 0A 41 0C 1F 40 00 00", 1000);
+        is("sniff non-obd ff ignored", null, s.feed("545 21 40 00 00 00 00 00 00", 1100));
+        s = new Sniffer();
+        is("sniff empty 41 ignored", null, s.feed("7E8 02 41 0C", 1000));
+        s.feed("7E8 10 0A 41 0C 1F 40 00 00", 1000);
+        Sniffer.Msg sm = s.feed("7E8 03 41 0C 1F 40", 1100);
+        is("sniff single after ff ok", 0x1000C, sm == null ? null : Integer.valueOf(sm.key));
+        is("sniff stale continuation cleared", null, s.feed("7E8 21 40 00 00 00 00 00 00", 1200));
+        is("sniff 9 byte rejected", null, new Sniffer().feed("7E8 09 41 0C 1F 40 00 00 00 00 00", 1000));
+        is("sniff 7 byte single accepted", 0x1000C, new Sniffer().feed("7E8 07 41 0C 1F 40 00 00 00", 1000) == null ? null : Integer.valueOf(0x1000C));
+
+        // 5) SniffGate: foreign가 올린 충돌을 abort가 또 올리지 않는다; sniffing 중 재호출은 level 유지
+        SniffGate g = new SniffGate();
+        g.foreign(1000); g.resume(2000);
+        g.foreign(3000);
+        is("gate bump once", 1, g.level());
+        g.abort(3100);
+        is("gate abort no double bump", 1, g.level());
+        g.foreign(3200);   // abort 뒤 HOLD 안
+        is("gate reentry bump", 2, g.level());
+        g.foreign(3300);   // 이미 sniffing
+        is("gate foreign while sniffing keeps level", 2, g.level());
+
+        // 6) RpmTone 시간 역행 600초에도 avg가 NaN이 되지 않는다(NaN이면 다음 상승을 NONE으로 놓친다)
+        RpmTone rt = new RpmTone();
+        rt.update(1000, 0); rt.update(1000, 1000000);
+        eq("tone rollback returns none", RpmTone.NONE, rt.update(1000, 0));
+        eq("tone rollback still tracks up", RpmTone.UP, rt.update(1500, 250));
+        // 7) UiFx NaN
+        eq("fx mix nan", 0xff112233, UiFx.mix(0xff112233, 0xffffffff, Double.NaN));
+        eq("fx rate nan full", 0, UiFx.rate(1, Double.NaN));
+        eq("fx boost 1.22 hot", 0.6, UiFx.boostHeat(1.22));
+
+        // 8) OBD 0xFF 센티널: oil / iat / dt / regen
+        Model m = new Model();
+        m.frame(Obd.OIL, b("FF"), 1000);
+        eq("oil 0xff none", Double.NaN, m.shown("oil"));
+        byte[] dpf = new byte[40];
+        dpf[20] = (byte) 255; dpf[31] = 20; dpf[32] = (byte) 255;
+        m.frame(Obd.DPF, dpf, 1000);
+        eq("iat 0xff none", Double.NaN, m.shown("iat"));
+        eq("dt 0xff none", Double.NaN, m.shown("dt"));
+        eq("regen dt 0xff none", Double.NaN, m.shown("regen"));
+        dpf[20] = (byte) 254; dpf[32] = 0;
+        m.frame(Obd.DPF, dpf, 1100);
+        near("iat raw 254", 254 * .784314 - 50, m.shown("iat"), 1e-3);
+
+        // 9) 연료: 20 L 점프(40단위)는 바로, 8 L 이하 점프는 기존처럼 거른다
+        Model f = new Model();
+        byte[] fu = new byte[5];
+        fu[4] = 72;
+        f.frame(Obd.FUEL, fu, 1000);
+        byte[] jump = new byte[5]; jump[4] = 112;
+        f.frame(Obd.FUEL, jump, 61000);
+        eq("fuel big jump fresh", 56, f.shown("left"));
+        byte[] small = new byte[5]; small[4] = 100;
+        f.frame(Obd.FUEL, small, 121000);
+        near("fuel small step filtered", 55.5, f.shown("left"), 1e-6);
+
+        // 10) 재생: 60초 stale 동안 regenMs가 늘지 않고, 신호가 0으로 돌아오면 완료(주행거리)로 남기지 않는다
+        Model rm = new Model();
+        lamp(rm);
+        double[] km = {50000.2};
+        long tt = 1000;
+        long[] q1 = driveAt(rm, tt, 120, 60, 1800, 150, km[0], 35, 1);
+        tt = q1[0]; km[0] = q1[1] / 1000.0;
+        is("audit regen on", true, rm.s.regenOn);
+        double ms0 = rm.s.regenMs;
+        for (int i = 0; i < 12; i++) {   // 3초: 2.5초 신선도 창이 지난 뒤부터는 더하지 않는다
+            tt += 250;
+            rm.frame(0x8610, avn(60, true), tt);
+            rm.frame(0x84ED, odoSpeed(60, (int) km[0]), tt);
+            rm.tick(tt);
+        }
+        double ms1 = rm.s.regenMs;
+        is("regen stale only within fresh window", true, ms1 - ms0 <= Model.FAST_MS);
+        for (int i = 0; i < 120; i++) {   // 추가 30초: 더 늘지 않는다
+            tt += 250;
+            rm.frame(0x8610, avn(60, true), tt);
+            rm.frame(0x84ED, odoSpeed(60, (int) km[0]), tt);
+            rm.tick(tt);
+        }
+        near("regen stale ms frozen", ms1, rm.s.regenMs, 1e-6);
+        long[] q2 = driveAt(rm, tt + 1000, 10, 60, 1800, 100, km[0], 35, 0);
+        is("regen closed after stale then off", false, rm.s.regenOn);
+
+        // 11) 엔진 정지 중에는 재생을 시작하지 않는다
+        Model rm2 = new Model();
+        lamp(rm2);
+        rm2.frame(0x8610, avn(0, false), 1000);
+        for (int i = 0; i < 20; i++) {
+            rm2.frame(0x492, ems19(35, 1), 1000 + i * 250);
+            rm2.tick(1000 + i * 250);
+        }
+        is("regen not started while engine off", false, rm2.s.regenOn);
+
+        // 11b) 엔진이 1분 넘게 꺼져 있었다가 켜지면 연료 표본을 새 기준으로 받는다
+        Model fe = new Model();
+        byte[] f1 = new byte[5]; f1[4] = 72;
+        fe.frame(Obd.FUEL, f1, 1000);
+        for (long t = 1250; t <= 65000; t += 250) {
+            fe.frame(0x8610, avn(0, false), t);
+            fe.tick(t);
+        }
+        byte[] f2 = new byte[5]; f2[4] = 100;
+        fe.frame(Obd.FUEL, f2, 66000);
+        eq("fuel after engine off fresh", 50, fe.shown("left"));
+
+        // 12) State 깨진 값: 음수/Infinity 거부, 창 좌표 화면 범위 클램프
+        State st = new State();
+        Properties sp = new Properties();
+        st.save(sp);
+        sp.setProperty("trip", "true|false|5000|-100|60000|1.0|1.0|1.0|0.0|100|false");
+        st = State.load(sp);
+        eq("state negative trip ignored", 0, st.offMs);
+        State st2 = new State();
+        Properties p2 = new Properties();
+        st2.save(p2);
+        p2.setProperty("life", "1|1|Infinity|0|0");
+        st2 = State.load(p2);
+        is("state infinite leftBase rejected", true, Double.isNaN(st2.leftBase));
+        Properties p3 = new Properties();
+        new State().save(p3);
+        p3.setProperty("window", "800|800|800|800");
+        st2 = State.load(p3);
+        eq("state window x clamps", 799, st2.naviX);
+        eq("state window y clamps", 479, st2.naviY);
+
+        // 13) Model.load은 순간 프레임·캐시를 비운다
+        Model lm = new Model();
+        lm.frame(Obd.RPM, b("1F 40"), 1000);
+        lm.tick(1000);
+        lm.load(roundTrip(lm.save()));
+        is("load clears frames", null, lm.frame(Obd.RPM));
+        eq("load resets now", 0, lm.now);
+    }
+
+    /** drive()와 같되 시간(ms)과 거리(km)를 돌려준다. */
+    static long[] driveAt(Model m, long t, int seconds, int kmh, int rpm, int flow, double km, int soot, int regen) {
+        lamp(m);
+        for (int i = 0; i < seconds * 10; i++) {
+            t += 100;
+            km += kmh / 36000.0;
+            m.frame(0x316, rpm(rpm), t);
+            m.frame(0x200, le(flow), t);
+            m.frame(0x84ED, odoSpeed(kmh, (int) km), t);
+            m.frame(0x8610, avn(kmh, rpm > 0), t);
+            if (i % 2 == 0) {
+                m.frame(0x492, ems19(soot, regen), t);
+                m.frame(Obd.SOOT, obdSoot(soot), t);
+                m.frame(0x5D7, odo5d7((int) km), t);
+            }
+            if (i % 2 == 1) m.tick(t);
+        }
+        return new long[] {t, (long) (km * 1000)};
     }
 
     /** 1.2에서 저장한 설정은 손대지 않은 것만 새 출처로 바뀐다. */
@@ -823,36 +1053,32 @@ public class CoreTest {
         Item dpI = Items.ALL.get("dp");
         near("obd dp ED03", 10 * 4.31373, m.shown(dpI, Cfg.fromSrc(dpI, dpI.find("obd:22ED03"))), 1e-4);
 
-        byte[] bat = new byte[24];
-        bat[6] = 65;
-        bat[7] = (byte) 160;
-        bat[8] = (byte) 128;
+        byte[] bat = new byte[42];
+        bat[32] = 0x00; bat[33] = 0x65;   // 101 -> 10.1 A
+        bat[34] = 0x21; bat[35] = 0x34;   // 8500 -> 14.5 V
+        bat[36] = 0x00; bat[37] = 0x5E;   // 94 -> 7.0 °C
         bat[9] = 86;
         bat[10] = 92;
         bat[20] = 70;
         m.frame(Obd.BAT, bat, t);
-        near("obd bv", 14.0, m.shown("bv"), 0.001);
-        near("obd ba", 6.5, m.shown("ba"), 0.001);
-        near("obd bt", 24, m.shown("bt"), 0.001);
+        near("obd bv", 14.5, m.shown("bv"), 0.001);
+        near("obd ba", 10.1, m.shown("ba"), 0.001);
+        near("obd bt", 7.0, m.shown("bt"), 0.001);
         eq("obd bs", 86, m.shown("bs"));
         eq("obd bh", 92, m.shown("bh"));
         eq("obd bc", 70, m.shown("bc"));
 
-        byte[] tp = new byte[20];
-        tp[4] = 100;
-        tp[5] = 83;
-        tp[8] = 110;
-        tp[9] = 90;
-        tp[12] = 120;
-        tp[13] = 80;
-        tp[16] = (byte) 130;
-        tp[17] = 70;
+        // OBDb Kia-Stinger 2018 실차 캡처: 바퀴 순서는 앞왼쪽·앞오른쪽·뒤오른쪽·뒤왼쪽(4바이트씩)
+        byte[] tp = b("FF FF FF 80 A6 53 04 00 A5 52 04 00 C0 54 04 00 C1 54 04 00 FB 87 AF 87 AF 92 BE 92 BE");
         m.frame(Obd.TPMS_REQ, tp, t);
-        near("obd tp0", 100 * .199098, m.shown("tp0"), 1e-6);
+        near("obd tp0", 33.2, m.shown("tp0"), 1e-6);
         eq("obd tt0", 33, m.shown("tt0"));
-        near("obd tp3", 130 * .199098, m.shown("tp3"), 1e-6);
-        eq("obd tt2 wheel3", 30, m.shown("tt2"));
-        eq("obd tt3 wheel4", 20, m.shown("tt3"));
+        near("obd tp1", 33.0, m.shown("tp1"), 1e-6);
+        eq("obd tt1", 32, m.shown("tt1"));
+        near("obd tp2 RL", 38.6, m.shown("tp2"), 1e-6);
+        eq("obd tt2 RL", 34, m.shown("tt2"));
+        near("obd tp3 RR", 38.4, m.shown("tp3"), 1e-6);
+        eq("obd tt3 RR", 34, m.shown("tt3"));
 
         byte[] fuel = new byte[5];
         fuel[4] = 72;
@@ -1012,7 +1238,7 @@ public class CoreTest {
         is("monitor line end", null, em.monitorLine(0));
         em.monitorStop();
         is("monitor stop active false", false, em.monitoring());
-        is("monitor stop sent cr", true, fp.log.toString().endsWith("\r"));
+        is("monitor stop sent ATI", true, fp.log.toString().endsWith("ATI\r"));
         // 다음 능동 요청은 흐름 제어를 되살리고 헤더/필터를 다시 세운 뒤 정상 응답을 받는다
         r = em.ask(Obd.get(Obd.RPM));
         is("monitor restore cfc1", true, fp.log.indexOf("ATCFC1\r") >= 0);
@@ -1501,9 +1727,14 @@ public class CoreTest {
         is("ign stays", false, g.started(IgnWatch.ON, 1250));
         is("ign short hole", false, g.started(IgnWatch.UNKNOWN, 5000));
         is("ign after short hole", false, g.started(IgnWatch.ON, 11250));
-        is("ign off", false, g.started(IgnWatch.OFF, 11500));
-        is("ign on again", true, g.started(IgnWatch.ON, 11750));
-        is("ign long hole", true, g.started(IgnWatch.ON, 71750));
+        is("ign single off glitch ignored", false, g.started(IgnWatch.OFF, 11500));
+        is("ign on after glitch stays", false, g.started(IgnWatch.ON, 11750));
+        is("ign off first sample", false, g.started(IgnWatch.OFF, 12000));
+        is("ign off confirmed", false, g.started(IgnWatch.OFF, 12250));
+        is("ign on again", true, g.started(IgnWatch.ON, 12500));
+        is("ign on stays again", false, g.started(IgnWatch.ON, 12750));
+        is("ign unknown gap", false, g.started(IgnWatch.UNKNOWN, 20000));
+        is("ign long hole", true, g.started(IgnWatch.ON, 72750));
     }
 
     /** 자동 화면: 설정에서 켜면 10초 안에 설정을 나가거나 10초가 지나면 주행→DPF→에코→타이어 5초 순환, 페이지 선택 시 꺼짐. */
@@ -1554,14 +1785,27 @@ public class CoreTest {
         is("auto non-settings active", true, a.active());
         is("auto non-settings next eco", 2, a.tick(7000, 1, 4, false));
 
-        // 수정 창·숫자판(overlay)이 열려 있으면 시작하지 않는다
+        // 수정 창·숫자판(overlay)이 열려 있으면 시작하지 않고, 닫은 뒤 다시 10초를 센다
         a = new AutoShow();
         a.set(true, 1000);
         is("auto overlay blocks start", 4, a.tick(12000, 4, 4, true));
         is("auto overlay inactive", false, a.active());
-        is("auto overlay later starts", 0, a.tick(12000, 4, 4, false));
+        is("auto overlay still waits after close", 4, a.tick(12000, 4, 4, false));
+        is("auto overlay starts 10s after close", 0, a.tick(22000, 4, 4, false));
         is("auto overlay started", true, a.active());
-        is("auto overlay next dpf", 1, a.tick(17000, 0, 4, false));
+        is("auto overlay next dpf", 1, a.tick(27000, 0, 4, false));
+
+        // 0에서 켠 경우와, 순환 중 오버레이가 열리면 그동안 페이지를 넘기지 않는다
+        a = new AutoShow();
+        a.set(true, 0);
+        is("auto zero waits before 10s", 4, a.tick(9999, 4, 4, false));
+        is("auto zero starts after 10s", 0, a.tick(10000, 4, 4, false));
+        a = new AutoShow();
+        a.set(true, 1000);
+        a.leave(4, 0, 2000, 4);
+        is("auto active overlay holds page", 0, a.tick(7000, 0, 4, true));
+        is("auto active overlay restarts 5s", 0, a.tick(7500, 0, 4, false));
+        is("auto active overlay then next", 1, a.tick(12500, 0, 4, false));
 
         // 끄면 순환하지 않는다
         a.set(false, 20000);
@@ -1636,7 +1880,7 @@ public class CoreTest {
 
         long t = 1000;
         Model m = new Model();
-        byte[] bat = new byte[24];
+        byte[] bat = new byte[42];
         java.util.Arrays.fill(bat, (byte) 0xFF);
         bat[9] = 55;
         bat[10] = 93;
@@ -1722,6 +1966,159 @@ public class CoreTest {
         eq("dte zero is none", Double.NaN, dz.shown("dte"));
     }
 
+    static void v32() {
+        // 22ED27 실차 원문(62 ED 27 뒤 42바이트): b32..37 = 전류(BE16 부호)/10, 전압/1000+6, 온도/2−40
+        long t = 1000;
+        Model m = new Model();
+        byte[] start = b("C7 FF A0 F0 3B 03 FF FF FF 3E 5C B8 00 4C 1F 02 E1 00 00 20 5A 0A 00 00 FF 00 FF FF FF FF FF 00 FB 05 0F 34 00 56 FF FF FF FF");
+        m.frame(Obd.BAT, start, t);
+        near("v32 bat start current", -127.5, m.shown("ba"), 1e-9);
+        near("v32 bat start voltage", 9.892, m.shown("bv"), 1e-9);
+        near("v32 bat start temp", 3.0, m.shown("bt"), 1e-9);
+        eq("v32 bat start soc", 62, m.shown("bs"));
+        eq("v32 bat start soh", 92, m.shown("bh"));
+        eq("v32 bat start cap", 90, m.shown("bc"));
+        Model.Val sv = m.calc(Items.ALL.get("ba"), m.cfg.get("ba"));
+        is("v32 negative current ok", true, sv.ok);
+        eq("v32 negative current raw", -1275, sv.raw);
+        eq("v32 read BE16S", -1275, Model.read(Src.BE16S, b("FB 05"), 0));
+
+        byte[] run = b("C7 FF A0 F0 0B 00 FF FF FF 3E 5C B8 00 64 5C 03 AC 00 00 62 5A 6A 00 00 FF 00 FF FF FF FF FF 00 00 17 21 A1 00 56 FF FF FF FF");
+        m.frame(Obd.BAT, run, t + 361000);
+        near("v32 bat run current", 2.3, m.shown("ba"), 1e-9);
+        near("v32 bat run voltage", 14.609, m.shown("bv"), 1e-9);
+        near("v32 bat run temp", 3.0, m.shown("bt"), 1e-9);
+
+        byte[] idle = b("C7 FF A0 F0 0B 03 FF FF FF 3E 5C B8 00 5F DA 03 85 00 00 00 5A 6A 00 00 FF 00 FF FF FF FF FF 00 FE FC 18 73 00 56 FF FF FF FF");
+        m.frame(Obd.BAT, idle, t + 625000);
+        near("v32 bat idle discharge", -26.0, m.shown("ba"), 1e-9);
+        near("v32 bat idle voltage", 12.259, m.shown("bv"), 1e-9);
+
+        byte[] warm = b("C7 FF A0 F0 0B 01 FF FF FF 37 5D BA 00 60 8D 03 8B 00 00 56 5A 2A 00 00 FF 00 FF FF FF FF FF 00 00 D2 21 36 00 67 FF FF FF FF");
+        m.frame(Obd.BAT, warm, t + 1500000);
+        near("v32 bat warm current", 21.0, m.shown("ba"), 1e-9);
+        near("v32 bat warm voltage", 14.502, m.shown("bv"), 1e-9);
+        near("v32 bat warm temp", 11.5, m.shown("bt"), 1e-9);
+        eq("v32 bat warm soc", 55, m.shown("bs"));
+        eq("v32 bat warm soh", 93, m.shown("bh"));
+
+        // b6~b8이 FF인 구형 배터리센서 자리만 바꿔도 새 블록은 살아 있어야 한다(전원/온도/전류)
+        Model ffb = new Model();
+        byte[] bff = new byte[42];
+        java.util.Arrays.fill(bff, (byte) 0xFF);
+        bff[9] = 55; bff[10] = 93; bff[20] = 90;
+        ffb.frame(Obd.BAT, bff, t);
+        eq("v32 bat FF voltage", Double.NaN, ffb.shown("bv"));
+        eq("v32 bat FF current", Double.NaN, ffb.shown("ba"));
+        eq("v32 bat FF temp", Double.NaN, ffb.shown("bt"));
+        eq("v32 bat FF soc kept", 55, ffb.shown("bs"));
+        ffb.frame(Obd.VOLT, b("36 B0"), t);
+        near("v32 bat FF 0142 fallback", 14.0, ffb.shown("bv"), 1e-9);
+
+        // 22C00B: OBDb 2018 실차 캡처(채워진 응답) → 바퀴 순서·×0.2·−50 확인
+        Model tm = new Model();
+        byte[] good = b("FF FF FF 80 A6 53 04 00 A5 52 04 00 C0 54 04 00 C1 54 04 00 FB 87 AF 87 AF 92 BE 92 BE");
+        tm.frame(Obd.TPMS_REQ, good, 1000);
+        near("v32 tp FL psi", 33.2, tm.shown("tp0"), 1e-9);
+        eq("v32 tt FL", 33, tm.shown("tt0"));
+        near("v32 tp FR psi", 33.0, tm.shown("tp1"), 1e-9);
+        eq("v32 tt FR", 32, tm.shown("tt1"));
+        near("v32 tp RL psi", 38.6, tm.shown("tp2"), 1e-9);
+        eq("v32 tt RL", 34, tm.shown("tt2"));
+        near("v32 tp RR psi", 38.4, tm.shown("tp3"), 1e-9);
+        eq("v32 tt RR", 34, tm.shown("tt3"));
+        is("v32 tpmsAny good", true, Model.tpmsAny(good));
+
+        // 이 차의 실제 빈 응답(네 바퀴 00 00 00 02, 꼬리 37 96 AB…). 값이 있었으면 바퀴별로 지킨다.
+        byte[] empty = b("FF FF FF 80 00 00 00 02 00 00 00 02 00 00 00 02 00 00 00 02 37 96 AB 96 AB 96 AB 96 AB");
+        is("v32 tpmsAny empty", false, Model.tpmsAny(empty));
+        tm.frame(Obd.TPMS_REQ, empty, 31000);
+        near("v32 tpms kept FL", 33.2, tm.shown("tp0"), 1e-9);
+        near("v32 tpms kept RL", 38.6, tm.shown("tp2"), 1e-9);
+        eq("v32 tpms kept tt RR", 34, tm.shown("tt3"));
+        Model.Val tv = tm.calc(Items.ALL.get("tp0"), tm.cfg.get("tp0"));
+        eq("v32 tpms frame time refreshed", 0, tv.age);
+
+        // 일부 바퀴만 새 값이면 그 바퀴는 갱신하고 빈 바퀴는 최근 값을 지킨다.
+        byte[] partial = b("FF FF FF 80 A7 54 04 00 00 00 00 02 00 00 00 02 00 00 00 02 37 96 AB 96 AB 96 AB 96 AB");
+        tm.frame(Obd.TPMS_REQ, partial, 61000);
+        near("v32 tpms partial updates FL", 33.4, tm.shown("tp0"), 1e-9);
+        eq("v32 tpms partial updates tt FL", 34, tm.shown("tt0"));
+        near("v32 tpms partial keeps RL", 38.6, tm.shown("tp2"), 1e-9);
+        near("v32 tpms partial keeps RR", 38.4, tm.shown("tp3"), 1e-9);
+
+        // 마지막 실제 값에서 10분이 넘은 뒤 빈 응답이 오면 옛 값을 되살리지 않는다.
+        tm.frame(Obd.TPMS_REQ, empty, 61000 + Model.TPMS_KEEP_MS + 1);
+        eq("v32 tpms old empty clears", Double.NaN, tm.shown("tp0"));
+        eq("v32 tpms old empty clears RL", Double.NaN, tm.shown("tp2"));
+
+        Model tz = new Model();
+        tz.frame(Obd.TPMS_REQ, empty, 1000);
+        eq("v32 tpms empty only none", Double.NaN, tz.shown("tp0"));
+
+        // 015C=00, 013C=01 8E, 0174=1바이트 응답은 값 없음
+        Model sm = new Model();
+        sm.frame(Obd.OIL, b("00"), 1000);
+        eq("v32 oil 00 none", Double.NaN, sm.shown("oil"));
+        sm.frame(Obd.OIL, b("96"), 2000);
+        eq("v32 oil 96", 110, sm.shown("oil"));
+        sm.frame(Obd.OIL, b("FF"), 2000);
+        eq("v32 oil FF none", Double.NaN, sm.shown("oil"));
+        sm.frame(Obd.CAT, b("01 8E"), 1000);
+        eq("v32 cat 018E none", Double.NaN, sm.shown("cat"));
+        sm.frame(Obd.CAT, b("FF FF"), 1000);
+        eq("v32 cat FFFF none", Double.NaN, sm.shown("cat"));
+        sm.frame(Obd.CAT, b("0B B8"), 1000);
+        near("v32 cat real", 260, sm.shown("cat"), 1e-9);
+        sm.frame(Obd.TURBO, b("00"), 1000);
+        eq("v32 turbo 1byte none", Double.NaN, sm.shown("turbo"));
+
+        // 진단용 원문 기록 보조: OBD 헤더 판별, TPMS 22C00B 스니퍼 재조립, gate hold
+        is("v32 isObdLine 7A8", true, Sniffer.isObdLine("7A8102062C00BFFFFFF"));
+        is("v32 isObdLine 7CE", true, Sniffer.isObdLine("7CE 03 62 B0 02 00 00 00 00"));
+        is("v32 isObdLine car can", false, Sniffer.isObdLine("545 06 41 0C 1F 40 00 00"));
+        is("v32 isObdLine noise", false, Sniffer.isObdLine("NO DATA"));
+        Sniffer ts = new Sniffer();
+        Sniffer.Msg mm = null;
+        String[] zf = {"7A8102062C00BFFFFFF", "7A82180000000020000", "7A82200020000000200", "7A8230000023796AB96", "7A824AB96AB96ABAAAA"};
+        for (int i = 0; i < zf.length; i++) mm = ts.feed(zf[i], 1000 + i);
+        is("v32 sniff 22C00B key", 0x22C00B, mm == null ? null : Integer.valueOf(mm.key));
+        is("v32 sniff 22C00B len", 29, mm == null ? -1 : mm.d.length);
+        SniffGate hg = new SniffGate();
+        hg.foreign(1000);
+        hg.hold(9000);
+        is("v32 gate hold not yet", false, hg.due(18999));
+        is("v32 gate hold due", true, hg.due(19000));
+
+        // format 6(v3.1)의 손대지 않은 22ED27 기본 설정은 format 7에서 새 자리로 옮긴다.
+        Model v6 = new Model();
+        Properties p6 = roundTrip(v6.save());
+        p6.setProperty("format", "6");
+        p6.setProperty("c.bv", "obd:22ED27|7|0|0.05|6.0|1|0,7,6,5|0");
+        p6.setProperty("c.ba", "obd:22ED27|6|0|0.1|0.0|1|0,7,6,5|0");
+        p6.setProperty("c.bt", "obd:22ED27|8|0|0.5|-40.0|1|0,7,6,5|0");
+        Model up = new Model();
+        up.load(p6);
+        is("v32 migrate bv at", 34, up.cfg.get("bv").at);
+        is("v32 migrate bv rd", Src.BE16, up.cfg.get("bv").rd);
+        near("v32 migrate bv mul", .001, up.cfg.get("bv").mul, 0);
+        is("v32 migrate ba at", 32, up.cfg.get("ba").at);
+        is("v32 migrate ba rd", Src.BE16S, up.cfg.get("ba").rd);
+        is("v32 migrate bt at", 36, up.cfg.get("bt").at);
+        is("v32 migrate bt rd", Src.BE16, up.cfg.get("bt").rd);
+        near("v32 migrate bt add", -40, up.cfg.get("bt").add, 0);
+        is("v32 save format 7", "7", up.save().getProperty("format"));
+
+        Properties p7 = roundTrip(v6.save());
+        p7.setProperty("format", "6");
+        p7.setProperty("c.bv", "obd:22ED27|7|0|0.06|6.0|1|0,7,6,5|0"); // 사용자가 곱하기를 고침
+        p7.setProperty("c.ba", "obd:22ED27|6|0|0.1|0.0|1|0,7,6,5|1");   // 확인 표시
+        Model keep = new Model();
+        keep.load(p7);
+        is("v32 keep edited bv", 7, keep.cfg.get("bv").at);
+        is("v32 keep confirmed ba", 6, keep.cfg.get("ba").at);
+    }
+
     public static void main(String[] a) throws Exception {
         drive();
         formulas();
@@ -1734,11 +2131,13 @@ public class CoreTest {
         verifiedFirst();
         gaps();
         retry();
+        audit();
         obd();
         elm();
         maint();
         text();
         stage1();
+        v32();
         sniff();
         auto();
         tone();

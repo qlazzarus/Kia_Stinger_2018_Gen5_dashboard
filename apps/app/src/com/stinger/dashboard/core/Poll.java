@@ -68,13 +68,15 @@ public final class Poll {
             fastIndex = 0;
             return slow;
         }
+        int start = fastIndex;
         for (int k = 0; k < fast.size(); k++) {
             int i = (fastIndex + k) % fast.size();
             Obd.Req r = fast.get(i);
             Track t = of(r);
             if (t.due > now) continue;
             fastIndex = (i + 1) % fast.size();
-            if (fastIndex == 0) slowTurn = true;
+            // 마지막 항목이 백오프라 건너뛴 경우에도 한 바퀴를 돈 것으로 본다
+            if (i == fast.size() - 1 || i < start) slowTurn = true;
             return r;
         }
         if (slow != null) {
@@ -104,6 +106,7 @@ public final class Poll {
             }
             return;
         }
+        t.refused = 0; // 거절은 연속 두 번일 때만 미지원으로 본다
         miss++;
         t.fails++;
         // 한 번 빠진 것은 바로 다시 묻는다

@@ -28,15 +28,20 @@ public final class Model {
         public int n;
     }
 
-    /** 계산 결과. value가 NaN이면 값 없음, raw가 -1이면 쓸 수 있는 원본이 없음. */
+    /** 계산 결과. value가 NaN이면 값 없음, ok가 false면 쓸 수 있는 원본이 없음. raw는 부호 있는 값일 수 있다. */
     public static final class Val {
         /** 곱하기 전의 수. 정해진 식은 소수일 수 있다. */
         public double in = Double.NaN;
         public Src src;
         public int raw = -1;
+        public boolean ok;
         public double value = Double.NaN;
         public long age = -1;
     }
+    /** 읽을 자리가 응답 밖이거나 없을 때 Model.read가 돌려주는 값. */
+    static final int NO_RAW = Integer.MIN_VALUE;
+    /** 22C00B 빈 응답이 와도 최근 이 시간 안에 받은 바퀴별 압력·온도를 지킨다. */
+    public static final long TPMS_KEEP_MS = 600000;
 
     public State s = new State();
     public Map<String, Cfg> cfg = new LinkedHashMap<String, Cfg>();
@@ -78,7 +83,7 @@ public final class Model {
 
     public Properties save() {
         Properties p = new Properties();
-        p.setProperty("format", "6");
+        p.setProperty("format", "7");
         s.save(p);
         for (Map.Entry<String, Cfg> e : cfg.entrySet()) e.getValue().save(p, e.getKey());
         for (Maint m : maint) p.setProperty("m." + m.id, m.every + "|" + m.months + "|" + m.last + "|" + m.at);
@@ -88,7 +93,7 @@ public final class Model {
     public void load(Properties p) {
         s = State.load(p);
         for (Item i : Items.ALL.values()) cfg.put(i.id, Cfg.load(p, i));
-        if (!"6".equals(p.getProperty("format"))) migrate();
+        if (!"7".equals(p.getProperty("format"))) migrate();
         maint = Maint.all();
         for (Maint m : maint) {
             String v = p.getProperty("m." + m.id);
@@ -104,13 +109,31 @@ public final class Model {
                 // 처음 값으로 둔다
             }
         }
-        flowT = spdT = odoT = lastSave = regenSeen = regenLast = -1;
+        resetRuntime();
+    }
+
+    /** 저장 상태를 읽거나 시간 기준이 바뀔 때, 순간값·적분 캐시를 모두 버린다. */
+    private void resetRuntime() {
+        frames.clear();
+        lastTick = lastSave = -1;
+        flowT = spdT = odoT = -1;
         flowRaw = spdV = Double.NaN;
         fuelN = 0;
         fuelOut = Double.NaN;
         fuelAt = -1;
+        java.util.Arrays.fill(fuelHist, 0);
+        wasAlive = false;
+        regenSeen = regenLast = -1;
         regenOff = 0;
         regenOffOdo = -1;
+        binAt = -1;
+        java.util.Arrays.fill(bins, Float.NaN);
+        java.util.Arrays.fill(binRegen, false);
+        binKm = binL = binSpdH = binFlowH = 0;
+        binRg = false;
+        now = 0;
+        save = false;
+        events.setLength(0);
     }
 
     /**
@@ -120,6 +143,8 @@ public final class Model {
      * format 5(v2.9): 기본 출처가 OBD(블루투스/USB)에서 내비로 직접 들어오는 CAN 신호로 바뀐다
      * (rpm·냉각수·미션오일·부스트·기어·락업·소모량·재생·흡기온·타이어압·배터리·대기압·엔진오일).
      * format 6(v3.0): 위 항목의 기본 출처를 다시 OBD로 되돌린다. eco의 0x5D7은 별도 항목(avg)이 되어 앱 계산으로 돌아간다.
+     * format 7(v3.2): 22ED27의 b6~b8이 0xFF라 전압·전류·온도를 b32~b37의 16-bit 블록에서 읽는다.
+     *   손대지 않은 v3.1 기본 설정(전압 b7·전류 b6·온도 b8, U8)만 새 자리로 옮긴다.
      */
     private void migrate() {
         for (Item i : Items.ALL.values()) {
@@ -133,6 +158,18 @@ public final class Model {
                 save = true;
             }
         }
+        migrateBattery("bv", 7, Src.U8, .05, 6);
+        migrateBattery("ba", 6, Src.U8, .1, 0);
+        migrateBattery("bt", 8, Src.U8, .5, -40);
+    }
+
+    /** v3.1 이하의 손대지 않은 22ED27 전압·전류·온도 기본 설정만 새 16-bit 자리로 바꾼다. */
+    private void migrateBattery(String id, int at, int rd, double mul, double add) {
+        Cfg c = cfg.get(id);
+        if (c == null || c.ok || !"obd:22ED27".equals(c.src)
+            || c.at != at || c.rd != rd || c.mul != mul || c.add != add) return;
+        cfg.put(id, Cfg.def(Items.ALL.get(id)));
+        save = true;
     }
 
     // ---- 신호 읽기
@@ -150,8 +187,9 @@ public final class Model {
 
     /** 마지막으로 맞는 것을 안 때부터 지난 시간. 바뀔 때만 오는 신호는 제어기가 살아 있는 동안 늙지 않는다. */
     public long age(int can, Frame f) {
+        long a = Math.max(0, now - f.t);
         Frame b = frames.get(Items.AVN);
-        return b != null && Items.onChange(can) ? Math.min(now - f.t, now - b.t) : now - f.t;
+        return b != null && Items.onChange(can) ? Math.min(a, Math.max(0, now - b.t)) : a;
     }
 
     /** 엔진이 도는지. 1이면 돌고 0이면 멈춤, -1이면 모름. 엔진 신호가 없어도 발전기 표시로 안다. */
@@ -162,12 +200,13 @@ public final class Model {
         return f == null || f.d.length < 4 || now - f.t > FAST_MS ? -1 : (f.d[1] & 128) != 0 ? 1 : 0;
     }
 
-    static int read(int rd, byte[] d, int at) {
-        if (at < 0 || at + width(rd) > d.length) return -1;
+    public static int read(int rd, byte[] d, int at) {
+        if (at < 0 || at + width(rd) > d.length) return NO_RAW;
         int b = d[at] & 255;
         switch (rd) {
             case Src.LE16: return b + (d[at + 1] & 255) * 256;
             case Src.BE16: return b * 256 + (d[at + 1] & 255);
+            case Src.BE16S: return (short) (b << 8 | (d[at + 1] & 255));
             case Src.BE24: return b * 65536 + (d[at + 1] & 255) * 256 + (d[at + 2] & 255);
             case Src.LO7: return b & 127;
             case Src.LO4: return b & 15;
@@ -208,10 +247,11 @@ public final class Model {
             // 실차에서 0.1 km 단위였다. 계기판처럼 끝자리를 버린다
             case Src.F_ODO_84ED: return (u(d, 1) * 65536 + u(d, 2) * 256 + u(d, 3)) / 10;
             case Src.F_REGEN_TEMP: {
-                // OBD 22E0F1의 DPF 온도(32번째 데이터 바이트, 0부터). 재생 중에는 보통 550°C를 넘는다.
-                if (d.length <= 32) return Double.NaN;
-                double t = u(d, 32) * 4.70588 + 99;
-                return t >= 550 ? 1 : 0;
+                // OBD 22E0F1의 DPF 온도. 자리·환산·기준은 Items의 공용 상수와 같다.
+                if (d.length <= Items.DPF_TEMP_AT) return Double.NaN;
+                if (u(d, Items.DPF_TEMP_AT) == 255) return Double.NaN; // 0xFF는 값 없음
+                double t = u(d, Items.DPF_TEMP_AT) * Items.DPF_TEMP_MUL + Items.DPF_TEMP_ADD;
+                return t >= Items.DPF_REGEN_C ? 1 : 0;
             }
             default: break;
         }
@@ -230,15 +270,24 @@ public final class Model {
 
     /** 처음 식으로 읽을 때만 쓰는 "값 없음" 표시들. */
     private static boolean none(Item i, Src q, Cfg c, int raw, byte[] d) {
-        if (c.at != q.at || c.rd != q.rd) return false;
         if (q.type == Src.OBD) {
             // TPMS는 센서가 아직 보고하지 않을 때 raw 0(0 psi / -50°C)이나 255를 준다. "연결 중"으로 다룬다.
             if (i.id.startsWith("tp") || i.id.startsWith("tt")) return raw == 0 || raw == 255;
-            // 배터리 DID 22ED27은 이 차에서 전압·전류·온도 자리에 0xFF를 준다. 255는 값이 없다는 표시다.
-            if (i.id.equals("bv") || i.id.equals("ba") || i.id.equals("bs") || i.id.equals("bt")
-                || i.id.equals("bh") || i.id.equals("bc")) return raw == 255;
+            // 22ED27: 이 차는 b6~b8이 0xFF라 b32~b37의 16-bit 블록에서 읽는다(v3.2).
+            // 전압(b34)·온도(b36)의 0xFFFF, 전류(b32, 부호)의 0xFFFF(-0.1A)는 값 없음. U8 직접 설정은 255를 지킨다.
+            if (i.id.equals("bv") || i.id.equals("ba") || i.id.equals("bt")) {
+                if (c.rd == Src.BE16S) return raw == -1;
+                if (c.rd == Src.BE16) return raw == 0xFFFF;
+                return raw == 255;
+            }
+            if (i.id.equals("bs") || i.id.equals("bh") || i.id.equals("bc")) return raw == 255;
             // 010B는 1바이트라 255 kPa가 상한이다. 최대 부스트에서 나오는 진짜 값이므로 버리지 않는다.
             if (i.id.equals("boost")) return raw == 0;
+            // 엔진 오일 015C의 0x00/0xFF, 흡기·DPF 온도·잔량의 0xFF는 값 없음
+            if (i.id.equals("oil")) return raw == 0 || raw == 255;
+            if (i.id.equals("iat") || i.id.equals("dt") || i.id.equals("soot")) return raw == 255;
+            // 013C 촉매 온도는 이 차에서 0x018E(≈-0.2°C)만 고정으로 온다. 배기가스 온도(110°C 이상)와 맞지 않아 값 없음으로 본다.
+            if (i.id.equals("cat")) return raw == 0x018E || raw == 0xFFFF;
             return false;
         }
         if (i.id.equals("cool") || i.id.equals("boost") || i.id.equals("oil")) return raw == 0 || raw == 255;
@@ -282,7 +331,7 @@ public final class Model {
         Model.Frame f = frames.get(q.can);
         boolean missing = q.type == Src.APP || q.type == Src.DIAG || f == null
             || age(q.can, f) > limit(i, q);
-        if (!missing && v.raw >= 0 && !odd) return v;
+        if (!missing && v.ok && !odd) return v;
         for (Src s : i.src) {
             if (s == q || s.type == Src.DIAG || s.manual) continue;
             if (s.type == Src.APP && q.type == Src.APP) continue;
@@ -298,6 +347,7 @@ public final class Model {
         if (q == null || q.type == Src.DIAG) return r;
         if (q.type == Src.APP) {
             r.value = app(q.fn);
+            r.ok = !Double.isNaN(r.value);
             return r;
         }
         Frame f = frames.get(q.can);
@@ -309,14 +359,17 @@ public final class Model {
             x = fixed(q.fn, f.d);
             if (Double.isNaN(x)) return r;
             r.raw = (int) Math.round(x);
+            r.ok = true;
         } else if (q.type == Src.BYTE || q.type == Src.OBD) {
             int raw = read(c.rd, f.d, c.at);
-            if (raw < 0 || none(i, q, c, raw, f.d)) return r;
+            if (raw == NO_RAW || none(i, q, c, raw, f.d)) return r;
             r.raw = raw;
+            r.ok = true;
             x = raw;
             if (q.type == Src.BYTE && q.can == 0x593) x *= tyreUnit(f.d);
-            // 연료 잔량은 원본(0.5 L 단위)을 주행 중에는 중앙값·변화 제한으로 거른다
-            if (q.type == Src.OBD && q.can == Obd.FUEL && i.id.equals("left") && !Double.isNaN(fuelOut)) x = fuelOut;
+            // 연료 잔량은 기본 자리일 때만 거른 값으로 바꾼다. 자리를 바꿨으면 읽은 값을 그대로 쓴다
+            if (q.type == Src.OBD && q.can == Obd.FUEL && i.id.equals("left") && !Double.isNaN(fuelOut)
+                && c.at == q.at && c.rd == q.rd) x = fuelOut;
         } else return r;
         r.in = x;
         if (i.kind == Item.SELECT) {
@@ -462,6 +515,7 @@ public final class Model {
 
     /** 내비가 다시 켜졌다. 저장된 시각은 지난번에 켰을 때의 것이라 지금 시각과 견줄 수 없다. */
     public void rebooted() {
+        resetRuntime();
         s.alive = -1;
     }
 
@@ -475,8 +529,38 @@ public final class Model {
 
     // ---- 신호가 올 때와 0.25초마다
 
+    /** 22C00B의 바퀴 기록(4·8·12·16번 바이트부터 4바이트)에 압력 원본이 있는지. 0과 255는 센서가 아직 보고하지 않은 자리다. */
+    private static boolean tpmsRaw(byte[] d, int wheel) {
+        int at = 4 + wheel * 4;
+        if (d == null || d.length <= at) return false;
+        int p = d[at] & 255;
+        return p != 0 && p != 255;
+    }
+
+    /** 22C00B 응답에 실제 타이어 값이 하나라도 있는지. */
+    public static boolean tpmsAny(byte[] d) {
+        for (int w = 0; w < 4; w++) if (tpmsRaw(d, w)) return true;
+        return false;
+    }
+
+    /** 정차 중 22C00B가 바퀴 자리를 0으로 보내도, 최근에 받은 바퀴별 압력·온도 4바이트를 지킨다. */
+    private static byte[] mergeTpms(byte[] prev, byte[] cur) {
+        if (prev == null || prev.length < 20 || cur == null || cur.length < 20) return cur;
+        byte[] out = null;
+        for (int w = 0; w < 4; w++) {
+            int at = 4 + w * 4;
+            if (!tpmsRaw(cur, w) && tpmsRaw(prev, w)) {
+                if (out == null) out = cur.clone();
+                System.arraycopy(prev, at, out, at, 4);
+            }
+        }
+        return out == null ? cur : out;
+    }
+
     public void frame(int can, byte[] data, long t) {
+        if (data == null) return;
         Frame f = frames.get(can);
+        if (can == Obd.TPMS_REQ && f != null && t >= f.t && t - f.t <= TPMS_KEEP_MS) data = mergeTpms(f.d, data);
         if (f == null) frames.put(can, f = new Frame());
         f.d = data;
         f.t = t;
@@ -487,7 +571,7 @@ public final class Model {
         if (uses(flow, can) && current(flow, can)) {
             Val v = calcOne(flow, cfgFor(flow, can));
             Cfg fc = cfg.get("flow");
-            boolean ok = v.raw >= 0 && !odd(flow, v.value);
+            boolean ok = v.ok && !odd(flow, v.value);
             addFlow(t);
             flowT = t;
             // 쓴 양은 받은 원본값을 고른 출처의 곱하기로 다시 계산하므로, 값이 같도록 원본 자리에 맞춰 넣는다.
@@ -516,7 +600,8 @@ public final class Model {
         int raw = d[4] & 255;
         if (raw == 255) return;
         double s = raw;
-        boolean fresh = Double.isNaN(fuelOut) || fuelAt < 0 || t - fuelAt > 300000;
+        // 16 L 넘는 점프는 주유로 보고 바로 맞춘다. 실차 정차 출렁임은 6.5 L(13단위)까지였다
+        boolean fresh = Double.isNaN(fuelOut) || fuelAt < 0 || t - fuelAt > 300000 || Math.abs(s - fuelOut) > 32;
         fuelAt = t;
         if (fresh) {
             fuelOut = s;
@@ -644,6 +729,12 @@ public final class Model {
                 if (s.ended) startTrip(t);
             } else {
                 s.offMs += dt;
+                // 1분 넘게 엔진이 꺼져 있었으면 재출발 뒤 연료 표본을 새 기준으로 받는다(단기 주유 대응)
+                if (s.offMs > 60000) {
+                    fuelN = 0;
+                    fuelOut = Double.NaN;
+                    fuelAt = -1;
+                }
                 if (s.offMs > OFF_MS) s.ended = true;
             }
             s.alive = t;
@@ -661,8 +752,18 @@ public final class Model {
         if (save) lastSave = t;
     }
 
+    /** 재생 판정에 쓰는 DPF 온도 값. 그 출처 프레임이 2.5초 넘게 오래됐으면 값 없음으로 본다. */
+    private double regenValue() {
+        Item i = Items.ALL.get("regen");
+        Src q = i.find(cfg.get("regen").src);
+        if (q == null) return Double.NaN;
+        Frame f = frames.get(q.can);
+        if (f == null || age(q.can, f) > FAST_MS) return Double.NaN;
+        return shown("regen");
+    }
+
     private void regen(long t, double dt, boolean run) {
-        double g = shown("regen");
+        double g = regenValue();
         if (Double.isNaN(g)) {
             regenSeen = -1;
             return;
@@ -675,7 +776,7 @@ public final class Model {
                 s.regenEnd = -1;
                 save = true;
             }
-            if (!s.regenOn && t - regenSeen >= 1000) {
+            if (!s.regenOn && run && t - regenSeen >= 1000) {
                 s.regenOn = true;
                 s.regenMs = 0;
                 s.regenFrom = shown("soot");
@@ -683,7 +784,7 @@ public final class Model {
                 event(t, "regen start soot " + s.regenFrom + " odo " + s.lastOdo);
                 save = true;
             }
-            if (s.regenOn) s.regenMs += dt;
+            if (s.regenOn && run) s.regenMs += dt;
             return;
         }
         regenSeen = -1;

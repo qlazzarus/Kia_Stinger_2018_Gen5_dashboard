@@ -8,9 +8,10 @@ public final class Src {
     /** 읽는 방법 이름. 저장 파일에 이 순서 번호가 들어가므로 순서를 바꾸지 않는다. 뒤에 붙이는 것은 괜찮다. */
     public static final String[][] READ = {
         {"전체", "1바이트"}, {"이어서", "2바이트"}, {"아래", "7비트"}, {"아래", "4비트"}, {"아래", "2비트"}, {"위", "5비트"},
-        {"이어서", "2바이트(빅)"}, {"이어서", "3바이트(빅)"}, {"위", "4비트"}, {"위", "상위4비트"}
+        {"이어서", "2바이트(빅)"}, {"이어서", "3바이트(빅)"}, {"위", "1비트"}, {"위", "상위4비트"},
+        {"이어서", "2바이트(빅, 부호)"}
     };
-    public static final int U8 = 0, LE16 = 1, LO7 = 2, LO4 = 3, LO2 = 4, HI5 = 5, BE16 = 6, BE24 = 7, BIT4 = 8, HI4 = 9;
+    public static final int U8 = 0, LE16 = 1, LO7 = 2, LO4 = 3, LO2 = 4, HI5 = 5, BE16 = 6, BE24 = 7, BIT4 = 8, HI4 = 9, BE16S = 10;
 
     // FIXED
     public static final int F_BOOST = 0, F_AVG = 1, F_DTE = 2, F_ODO_5D7 = 3, F_ODO_84ED = 4, F_BV = 5, F_BA = 6, F_BS = 7, F_BT = 8,
@@ -84,7 +85,7 @@ public final class Src {
     }
 
     private static Src obd(Obd.Req r, int at, int rd, double mul, double add, boolean gauge, String text) {
-        String t = text != null ? text : "OBD " + r.cmd + " 답의 " + (at + 1) + "번째 바이트(" + Integer.toHexString(at).toUpperCase(java.util.Locale.US) + "). 곱하기·더하기로 계산합니다.";
+        String t = text != null ? text : "OBD " + r.cmd + " 답의 " + (at + 1) + "번째 바이트(b" + at + "). 곱하기·더하기로 계산합니다.";
         return new Src(OBD, "obd:" + r.cmd, "OBD " + r.cmd, r.key, at, rd, 0, mul, add, gauge, t);
     }
 
@@ -105,6 +106,6 @@ public final class Src {
 
     /** 읽는 자리가 차지하는 바이트 수. */
     public static int width(int rd) {
-        return rd == LE16 || rd == BE16 ? 2 : rd == BE24 ? 3 : 1;
+        return rd == LE16 || rd == BE16 || rd == BE16S ? 2 : rd == BE24 ? 3 : 1;
     }
 }

@@ -49,6 +49,7 @@ public final class Sniffer {
     public void reset() {
         open.clear();
         activity = false;
+        lastLine = 0;
     }
 
     /** ATMA 한 줄을 먹이고, 완성된 OBD 응답이 있으면 돌려준다. */
@@ -57,6 +58,8 @@ public final class Sniffer {
         lastLine = t;
         Frame f = parse(line);
         if (f == null) return null;
+        byte[] d = f.d;
+        if (d.length == 0 || !isObdHeader(f.hdr)) return null; // 일반 차량 CAN은 OBD 응답으로 만들지 않는다
         // 오래된 조립 버퍼는 버린다(다른 진단기 프레임이 끊겼을 때)
         if (!open.isEmpty()) {
             for (Integer k : new java.util.ArrayList<Integer>(open.keySet())) {
@@ -64,12 +67,11 @@ public final class Sniffer {
                 if (a != null && t - a.t > 3000) open.remove(k);
             }
         }
-        byte[] d = f.d;
-        if (d.length == 0) return null;
         int p = d[0] & 255, type = p >> 4;
         if (type == 0) {
             int len = p & 15;
-            if (len <= 0 || len > d.length - 1) return null;
+            if (len <= 0 || len > 7 || len > d.length - 1) return null; // 11비트 CAN 단일 프레임은 7바이트까지
+            open.remove(f.hdr); // 같은 헤더에 남은 미완성 멀티프레임은 폐기
             activity = isObdFrame(f.hdr, d, 1, len);
             return msg(d, 1, len);
         } else if (type == 1) {
@@ -115,7 +117,7 @@ public final class Sniffer {
         int p = f.d[0] & 255, type = p >> 4;
         if (type == 0) {
             int len = p & 15;
-            if (len <= 0 || len > f.d.length - 1) return false;
+            if (len <= 0 || len > 7 || len > f.d.length - 1) return false;
             return isObdFrame(f.hdr, f.d, 1, len);
         } else if (type == 1) {
             if (f.d.length < 8) return false;
@@ -127,6 +129,12 @@ public final class Sniffer {
             return isObdHeader(f.hdr);
         }
         return false;
+    }
+
+    /** 진단 원문 기록용: OBD 진단 헤더(7E0~7EF 등)의 CAN 한 줄인지. 서비스 바이트와 무관하게 본다. */
+    public static boolean isObdLine(String line) {
+        Frame f = parse(line);
+        return f != null && f.d.length > 0 && isObdHeader(f.hdr);
     }
 
     /** 이미 서비스·번호를 뺀 응답 데이터가 OBD 양성/부정 응답 모양인지(Elm.parse가 남의 단일 응답을 표시할 때). */
@@ -152,13 +160,13 @@ public final class Sniffer {
     private static Msg msg(byte[] d, int off, int len) {
         if (len <= 0 || off + len > d.length) return null;
         int b0 = d[off] & 255;
-        if (b0 == 0x41 && len >= 2) {          // 표준 서비스 01 응답
+        if (b0 == 0x41 && len >= 3) {          // 표준 서비스 01 응답(데이터 1바이트 이상)
             int pid = d[off + 1] & 255;
             byte[] x = new byte[len - 2];
             System.arraycopy(d, off + 2, x, 0, x.length);
             return new Msg(0x10000 | pid, x);
         }
-        if (b0 == 0x62 && len >= 3) {          // 서비스 22 응답
+        if (b0 == 0x62 && len >= 4) {          // 서비스 22 응답(데이터 1바이트 이상)
             int did = (d[off + 1] & 255) << 8 | (d[off + 2] & 255);
             byte[] x = new byte[len - 3];
             System.arraycopy(d, off + 3, x, 0, x.length);
@@ -175,7 +183,7 @@ public final class Sniffer {
         String h = s.substring(0, 3);
         if (!hex(h)) return null;
         String rest = s.substring(3).replace(" ", "").replace("\t", "");
-        if (rest.length() < 2 || (rest.length() & 1) != 0 || !hex(rest) || rest.length() > 32) return null;
+        if (rest.length() < 2 || (rest.length() & 1) != 0 || !hex(rest) || rest.length() > 16) return null; // 11비트 CAN 8바이트까지
         Frame f = new Frame();
         f.hdr = Integer.parseInt(h, 16);
         f.d = new byte[rest.length() / 2];

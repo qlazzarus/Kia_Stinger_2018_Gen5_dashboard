@@ -33,8 +33,12 @@ public final class RpmTone {
             reset(rpm);
             return NONE;
         }
-        if (Double.isNaN(avg) || now - at > GAP_MS || now < at) reset(rpm);
-        avg += (last - avg) * (1 - Math.exp(-(now - at) / TAU_MS));
+        if (Double.isNaN(avg) || now - at > GAP_MS || now < at) {
+            reset(rpm);
+            at = now;
+        }
+        long span = Math.max(0, now - at);
+        avg += (last - avg) * (1 - Math.exp(-span / TAU_MS));
         if (rpm != last) {
             // 새 값이 왔을 때만 판정한다
             double d = rpm - avg;

@@ -86,6 +86,8 @@ if [ -f $SD/stinger_log.sh ]; then /system/bin/sh $SD/stinger_log.sh & fi
   `시동 후 연비`(앱 계산)와 `계기판 평균 연비`(0x5D7)를 따로 나눴고, 소모량을 못 받은 구간의 거리는 연비에서 뺍니다. 재생 판정은 DPF 온도(22E0F1)로 합니다.
   엿듣기(ATMA)가 계속 끊기면 필터를 좁히고 6번 안에 그만둡니다. 저장 형식 6. 자세한 내용은 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md) 0o절.
   화면별 상태와 그림은 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md) 6절.
+- 2026-12-29 v3.1 (versionCode 22): 코드 감사 수정. 폴링 slow 기아·NRC 오탐, ELM 드레인/ATMA 중지, 스니퍼 헤더·빈 응답, 재생 stale·연료 보정, AutoShow/IgnWatch/State 경계를 고쳤습니다. 저장 형식 6 그대로. 자세한 내용은 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md) 0p절.
+- 2026-12-29 v3.2 (versionCode 23): 22ED27 b32~b37 배터리 블록(전류/전압/온도), 22C00B TPMS ×0.2와 뒤 두 바퀴 순서, 정차 중 빈 TPMS 응답에서 마지막 값 유지, 015C/013C/0174 무효값 숨김, `obd raw`·7A8/7CE 엿보기·22ECD0 probe 추가. 저장 형식 7. 자세한 내용은 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md) 0q절.
 - 자세한 파일별 변경과 OBD 요청표는 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md)에 전부 적었습니다.
 - `LOG_COPY`는 그대로입니다. `stinger_hook.sh`, `stinger_log.sh`는 v1.5에서 바뀌었습니다(최신 파일로 교체 필요).
 

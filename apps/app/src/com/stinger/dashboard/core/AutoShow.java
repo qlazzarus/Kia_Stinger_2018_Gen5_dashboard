@@ -15,7 +15,7 @@ public final class AutoShow {
     public static final int[] ORDER = {0, 1, 2, 3};
 
     private boolean on, active;
-    private long lastAct, nextAt;
+    private long lastAct = -1, nextAt;
 
     public boolean on() {
         return on;
@@ -70,14 +70,19 @@ public final class AutoShow {
             active = false;
             return tab;
         }
+        if (overlay) {
+            // 수정 창·숫자판·OBD 목록이 열려 있으면 순환을 멈추고, 닫은 뒤 다시 세도록 기준 시각을 미룬다
+            if (lastAct >= 0) lastAct = now;
+            if (active) nextAt = now + STEP_MS;
+            return tab;
+        }
         if (active) {
             if (now < nextAt) return tab;
             nextAt = now + STEP_MS;
             return next(tab);
         }
-        if (overlay) return tab;
         if (tab == settingsTab) {
-            if (lastAct > 0 && now - lastAct >= IDLE_MS) {
+            if (lastAct >= 0 && now - lastAct >= IDLE_MS) {
                 active = true;
                 nextAt = now + STEP_MS;
                 return ORDER[0];

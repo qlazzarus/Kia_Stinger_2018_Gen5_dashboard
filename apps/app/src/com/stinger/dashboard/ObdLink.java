@@ -15,6 +15,7 @@ import android.os.Handler;
 import android.os.SystemClock;
 
 import com.stinger.dashboard.core.Elm;
+import com.stinger.dashboard.core.Model;
 import com.stinger.dashboard.core.Obd;
 import com.stinger.dashboard.core.Poll;
 import com.stinger.dashboard.core.SniffGate;
@@ -121,6 +122,17 @@ final class ObdLink implements Elm.Pipe {
     /** ATMA가 스스로 끝날 때 쉬었다 다시 하기, 필터 좁히기, 그만두기. */
     private final SniffRetry retry = new SniffRetry();
     private boolean sniffStarted, sniffBroken;
+    /** 진단 원문 기록 옵션과 이 연결에서의 진행 상태. */
+    private volatile boolean rawSniff = true;
+    private boolean rawDone, rawPhase;
+    private int rawStep, rawLines;
+    private long rawUntil;
+    private static final int RAW_MAX = 1200;
+    private static final long RAW_MS = 5000;
+    /** 진단용 원문 엿보기 필터: TPMS(7A8)와 계기판(7CE). 둘 다 7EX 필터에는 걸리지 않는다. */
+    private static final String[] RAW_FILTERS = {"7A8", "7CE"};
+    /** 이번 연결에서 실제 타이어 값이 있는 22C00B 원문을 이미 남겼는지. 로그는 명령별 첫 응답만 남기므로 따로 기록한다. */
+    private boolean tpmsValidLogged;
     /** 이번 엿듣기에서 어댑터가 ATMA를 스스로 끝낸 횟수(BUFFER FULL 등). */
     private int sniffDrops;
     private final Set<Integer> sniffLogged = new HashSet<Integer>();
@@ -135,7 +147,14 @@ final class ObdLink implements Elm.Pipe {
         retry.reset();
         sniffStarted = false;
         sniffBroken = false;
+        rawDone = false;
+        rawPhase = false;
+        rawStep = 0;
+        rawLines = 0;
+        rawUntil = 0;
+        tpmsValidLogged = false;
         sniffCount = 0;
+        sniffDrops = 0;
         sniffLogged.clear();
         connLabel = "";
     }
@@ -174,7 +193,8 @@ final class ObdLink implements Elm.Pipe {
     }
 
     /** Core가 0.25초마다 부른다. 고른 블루투스 MAC, USB ID, 시동 상태, 필요한 요청을 넘긴다. */
-    void sync(String mac, String usbId, boolean on, Set<Integer> keys) {
+    void sync(String mac, String usbId, boolean on, Set<Integer> keys, boolean sniffRaw) {
+        rawSniff = sniffRaw;
         if (mac == null) mac = "";
         if (usbId == null) usbId = "";
         mac = mac.toUpperCase(Locale.US);
@@ -736,6 +756,17 @@ final class ObdLink implements Elm.Pipe {
             // 버스가 CAN ERROR면 나머지 probe를 보내지 않는다(19:44 실차 로그의 반복 로그 억제).
             if (r.state == Elm.BUS) return;
         }
+        // 22ECD0은 가이드에만 있는 배터리 DID 후보다(12-28 실차 REFUSED 31). 응답 원문만 한 번 남긴다.
+        Obd.Req bp = Obd.batteryProbe();
+        long bt0 = SystemClock.elapsedRealtime();
+        try {
+            Elm.Reply br = e.ask(bp);
+            notifyLine("obd probe " + bp.cmd + " " + stateName(br.state)
+                + (br.state == Elm.REFUSED ? " " + hex2(br.code) : "") + " "
+                + (SystemClock.elapsedRealtime() - bt0) + "ms " + clip(br.raw, 120));
+        } catch (IOException ex) {
+            notifyLine("obd probe " + bp.cmd + " fail " + shortMsg(ex));
+        }
         HashSet<Integer> bad = new HashSet<Integer>();
         if (!maps.isEmpty()) {
             for (Obd.Req q : Obd.ALL.values()) {
@@ -858,6 +889,11 @@ final class ObdLink implements Elm.Pipe {
             // BUS(CAN ERROR)가 반복되는 동안에는 첫 실패 줄만 남기고 다음 재시도부터는 원문 로그를 줄인다.
             boolean logFirst = firstRx.add(r.key)
                 && (rep.state == Elm.OK || rep.state == Elm.REFUSED || failCount == 0);
+            // 22C00B는 정차/연결 직후 네 바퀴가 0인 응답이 먼저 온다. 첫 응답만 남기면 실제 값 원문을 영영 못 본다.
+            if (r.key == Obd.TPMS_REQ && rep.state == Elm.OK && Model.tpmsAny(rep.d) && !tpmsValidLogged) {
+                tpmsValidLogged = true;
+                logFirst = true;
+            }
             if (rep.state == Elm.OK) failCount = 0;
             else if (rep.state == Elm.BUS && failCount == 0) failCount = 1;
             if (logFirst) {
@@ -908,26 +944,53 @@ final class ObdLink implements Elm.Pipe {
     private void sniffOnce(Elm e) {
         long now = SystemClock.elapsedRealtime();
         if (!sniffStarted) {
-            if (!retry.ready(now)) return;
-            try {
-                String filter = e.monitorStart(retry.narrow());
-                now = SystemClock.elapsedRealtime();
-                retry.started(now, filter);
-                sniffer.reset();
-                sniffStarted = true;
-                if (connLabel.length() > 0) setState(3, "연결됨 · 엿듣는 중(ATMA " + filter + ")");
-            } catch (IOException ex) {
-                sniffBroken = true;
-                gate.abort(now);
-                notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
-                if (connLabel.length() > 0) setState(3, connLabel);
-                return;
-            } catch (RuntimeException ex) {
-                sniffBroken = true;
-                gate.abort(now);
-                notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
-                if (connLabel.length() > 0) setState(3, connLabel);
-                return;
+            if (rawSniff && !rawDone) {
+                // 진단용: 다른 진단기가 있을 때만, 연결당 한 번씩 TPMS(7A8)·계기판(7CE) 응답 원문을 5초씩 엿본다
+                String f = RAW_FILTERS[rawStep];
+                try {
+                    String filter = e.monitorStartRaw(f);
+                    now = SystemClock.elapsedRealtime();
+                    sniffer.reset();
+                    sniffStarted = true;
+                    rawPhase = true;
+                    rawUntil = now + RAW_MS;
+                    gate.hold(now);
+                    if (connLabel.length() > 0) setState(3, "연결됨 · 엿듣는 중(ATMA " + filter + ")");
+                } catch (IOException ex) {
+                    rawStep++;
+                    if (rawStep >= RAW_FILTERS.length) { rawDone = true; rawStep = 0; }
+                    notifyLine("obd ▲ 진단 필터 " + f + " 실패: " + shortMsg(ex));
+                    if (connLabel.length() > 0) setState(3, connLabel);
+                    return;
+                } catch (RuntimeException ex) {
+                    rawDone = true;
+                    rawStep = 0;
+                    notifyLine("obd ▲ 진단 필터 " + f + " 오류: " + shortMsg(ex));
+                    if (connLabel.length() > 0) setState(3, connLabel);
+                    return;
+                }
+            } else {
+                if (!retry.ready(now)) return;
+                try {
+                    String filter = e.monitorStart(retry.narrow());
+                    now = SystemClock.elapsedRealtime();
+                    retry.started(now, filter);
+                    sniffer.reset();
+                    sniffStarted = true;
+                    if (connLabel.length() > 0) setState(3, "연결됨 · 엿듣는 중(ATMA " + filter + ")");
+                } catch (IOException ex) {
+                    sniffBroken = true;
+                    gate.abort(now);
+                    notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
+                    if (connLabel.length() > 0) setState(3, connLabel);
+                    return;
+                } catch (RuntimeException ex) {
+                    sniffBroken = true;
+                    gate.abort(now);
+                    notifyLine("obd ▲ 엿듣기 시작 실패 → 능동 폴링 계속: " + shortMsg(ex));
+                    if (connLabel.length() > 0) setState(3, connLabel);
+                    return;
+                }
             }
         }
         try {
@@ -940,8 +1003,12 @@ final class ObdLink implements Elm.Pipe {
                 if (line.trim().equals("?")) {
                     // ATMA를 모르는 어댑터: 다음 요청도 '?'만 받게 되므로 엿듣기를 끈다
                     unsupported = true;
-                    sniffBroken = true;
+                    if (!rawPhase) sniffBroken = true;
                     break;
+                }
+                if (rawSniff && rawLines < RAW_MAX && Sniffer.isObdLine(line)) {
+                    rawLines++;
+                    notifyLine("obd raw " + clip(line.trim(), 160));
                 }
                 Sniffer.Msg m = sniffer.feed(line, t);
                 gate.line(t, sniffer.activity());
@@ -955,6 +1022,34 @@ final class ObdLink implements Elm.Pipe {
                 if (t >= until) break;
             }
             now = SystemClock.elapsedRealtime();
+            if (rawPhase) {
+                if (unsupported) {
+                    e.monitorAbort();
+                    sniffStarted = false;
+                    rawPhase = false;
+                    rawDone = true;
+                    rawStep = 0;
+                    gate.hold(now);
+                    notifyLine("obd ▲ 진단 필터는 ATMA를 모름 → 보통 엿듣기로");
+                    if (connLabel.length() > 0) setState(3, connLabel);
+                } else if (!e.monitoring()) {
+                    e.monitorAbort();
+                    sniffStarted = false;
+                    rawPhase = false;
+                    rawStep++;
+                    if (rawStep >= RAW_FILTERS.length) { rawDone = true; rawStep = 0; }
+                    gate.hold(now);
+                } else if (now >= rawUntil) {
+                    e.monitorStop();
+                    sniffStarted = false;
+                    rawPhase = false;
+                    rawStep++;
+                    if (rawStep >= RAW_FILTERS.length) { rawDone = true; rawStep = 0; }
+                    gate.hold(SystemClock.elapsedRealtime());
+                    if (connLabel.length() > 0) setState(3, connLabel);
+                }
+                return;
+            }
             if (unsupported) {
                 e.monitorAbort();
                 notifyLine("obd ▲ 이 어댑터는 ATMA 엿듣기를 지원하지 않음");

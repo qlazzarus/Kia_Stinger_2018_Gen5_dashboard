@@ -58,8 +58,8 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
         rec = new Recorder(c, io, main);
         quietCrash();
         store = new Store(c.getFilesDir(), io, main, this);
-        model.now = SystemClock.elapsedRealtime();
         model.load(store.load());
+        model.now = SystemClock.elapsedRealtime();
         drive = new DriveLog(c, model, Recorder.folder(c, "drive"), io);
         for (int[] a : Items.LG) canOf.put(a[0], a[1]);
         link = new CanLink(main, this);
@@ -103,7 +103,7 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
             model.tick(now);
             // 자동 화면은 시동을 켤 때마다 꺼진 상태로 시작한다
             if (ign.started(ignState(), now)) model.s.autoShow = false;
-            obd.sync(model.s.obdMac, model.s.obdUsb, ignition(), wantObd());
+            obd.sync(model.s.obdMac, model.s.obdUsb, ignition(), wantObd(), model.s.sniffRaw);
             if (model.engine() != 1) engineAt = -1;
             else if (engineAt < 0) engineAt = now;
             rec.events(model.events);
@@ -132,6 +132,7 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
     @Override public void onNewer(Properties p) {
         model.load(p);
         rebooted();
+        model.now = SystemClock.elapsedRealtime();
         rec.line(SystemClock.elapsedRealtime(), "state reloaded");
     }
 
@@ -140,6 +141,7 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
     }
 
     @Override public void onMessage(int lg, byte[] d, long t) {
+        if (d == null) return;
         rec.message(lg, d, t);
         long[] s = seen.get(lg);
         if (s == null) seen.put(lg, s = new long[1]);
@@ -157,6 +159,7 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
     }
 
     @Override public void onLast(int lg, byte[] d, long t) {
+        if (d == null) return;
         int can = canOf.get(lg, -1);
         if (can < 0 || model.frame(can) != null && model.frame(can).t > t - 1000) return;
         rec.last(lg, d, t);
@@ -166,12 +169,12 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
     // ---- OBD 어댑터
 
     @Override public void onObd(Obd.Req r, int state, byte[] d, long t) {
-        if (state == Elm.OK && d != null) model.frame(r.key, d, t);
+        if (state == Elm.OK && d != null && d.length > 0) model.frame(r.key, d, t);
     }
 
     /** 엿듣기(ATMA)로 얻은 다른 진단기의 OBD 응답도 같은 신호 자리에 넣는다. */
     @Override public void onSniff(int key, byte[] d, long t) {
-        if (d != null) model.frame(key, d, t);
+        if (d != null && d.length > 0) model.frame(key, d, t);
     }
 
     @Override public void onObdLine(String s) {

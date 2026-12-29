@@ -68,15 +68,17 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 - 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/ADB.md`](docs/ADB.md).
 
 ### 3. 대시보드 앱 (apps/)
-- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v3.0(versionCode 21) 릴리스 APK 포함.
+- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v3.2(versionCode 23) 릴리스 APK 포함.
 - 블루투스 ELM327(classic SPP)과 USB OBDLink EX(FTDI, Android 4.2.2 사용자 공간 USB-시리얼 드라이버)를 직접 읽습니다.
   - USB 권한 창이 없는 이 내비에서 루트 부팅 훅의 `UsbGrant`가 LGE `IUsbManager.getDeviceList(Bundle)`로 권한을 부여합니다.
 - 표시 값 51개: RPM·속도·기어/락업·부스트(`010B` MAP − `0133` 대기압)·MAF(`0110`)·냉각수·미션오일·엔진 오일·소모량/연비(시동 후 연비·계기판 평균 연비 분리)·DPF 잔량/온도/차압/재생 판정·TPMS 4바퀴·배터리·외기온·드라이브 모드·엔진 표준 PID 10개 등.
 - 주행/신호 로그 기록과 SD 자동 복사, 스팅어 엠블럼 플로팅 진입점 포함.
-- 다른 OBD 진단기 공존(v2.2, v3.0 제한): 응답에 남의 프레임이 섞이면 능동 요청을 멈추고 ATMA로 엿들어(`ATCRA7EX` 필터, 10초 조용하면 능동 재시도) 같은 항목 값을 갱신합니다. v3.0은 ATMA가 스스로 끝나면 1초·3초 뒤 재시도 → `7E8` 필터 → 중단으로 제한합니다(전체 수신 없음). 상세·실차 확인 항목은 [`apps/docs/DOUBLE_OBD.md`](apps/docs/DOUBLE_OBD.md).
+- 다른 OBD 진단기 공존(v2.2, v3.0 제한): 응답에 남의 프레임이 섞이면 능동 요청을 멈추고 ATMA로 엿들어(`ATCRA7EX` 필터, 10초 조용하면 능동 재시도) 같은 항목 값을 갱신합니다. v3.0은 ATMA가 스스로 끝나면 1초·3초 뒤 재시도 → `7E8` 필터 → 중단으로 제한합니다(전체 수신 없음). v3.2는 엿듣기 중 7A8/7CE를 5초씩 엿보고 OBD 원문을 `obd raw`로 기록합니다. 상세·실차 확인 항목은 [`apps/docs/DOUBLE_OBD.md`](apps/docs/DOUBLE_OBD.md).
 - UI 강화(v2.3~v3.0): `신호 확인 → 연결`에서 켜면 RPM 오름/내림·고회전과 부스트·DPF 잔량 바·숫자, 에코 화면이 수치에 따라 색·끝 띠·잔상으로 강조됩니다(기본 꺼짐, 설정 저장). 디젤 기준(RPM 2200부터 주황·3000부터 빨강, DPF 잔량 16 g부터 빨강, 냉각수 85~95°C 정상).
 - 자동 화면(v2.4~v3.0): 설정에서 켜고 10초 안에 다른 페이지로 이동하거나 10초가 지나면 주행→DPF→에코→타이어를 5초마다 순환합니다. 순환 중 페이지를 고르면 그 페이지로 가고 자동 화면이 꺼집니다. 시동을 켤 때마다 꺼진 상태로 시작합니다. 화면 갱신은 4fps, 하단 탭은 5개(정비 페이지 삭제).
 - v3.0: 기본 출처는 OBD(0x88xx CAN은 대체), `시동 후 연비`와 `계기판 평균 연비` 분리, 소모량 끊긴 구간 거리 제외, 재생 판정은 OBD `22E0F1` 550°C, `안 오는 신호` 구분, 저장 형식 6.
+- v3.1: 코어 감사 수정(폴링 slow 기아·NRC 오탐, ELM/ATMA, Sniffer, Model, State/UI) — CoreTest 1002 checks.
+- v3.2: 22ED27 b32~b37 배터리(전압·전류·온도), 22C00B TPMS ×0.2·뒤 두 바퀴 순서·정차 중 마지막 값 유지, 015C/013C/0174 값 없음, `obd raw`·7A8/7CE 엿보기·22ECD0 probe, 저장 형식 7 — CoreTest 1076 checks, 로그 재생 224 checks.
 - 자세한 기능·요청 타임테이블·빌드/설치·실차 검증·화면 상태는 [`apps/README.md`](apps/README.md), [`apps/docs/CHANGELOG.md`](apps/docs/CHANGELOG.md) 6절, [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md).
 
 ### 4. 현재 검증 상태
@@ -93,6 +95,8 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 - 앱 v2.8: 엔진 표준 PID 10개·`엔진` 그룹 — CoreTest 760 checks, 실차 응답 미검증
 - 앱 v2.9: 0x88xx CAN 기본 출처 실험(0x5D7 평균 연비 이름 변경) — CoreTest 788 checks, 실차 로그에서 0x5D7 평균 자리 0 확인
 - 앱 v3.0: OBD 우선 복원·연비 항목 분리·끊김 구간 제외·22E0F1 재생 판정·ATMA 재시작 제한 — CoreTest 953 checks, 로그 재생 103 checks, 화면 상태 그림 14장; ATMA·550°C 재생은 실차 확인 필요
+- 앱 v3.1: 코어 감사 수정 — CoreTest 1002 checks, 로그 재생 103 checks
+- 앱 v3.2: 22ED27 배터리 블록(전압·전류·온도)·TPMS 순서/×0.2/정차 중 마지막 값·015C/013C/0174 값 없음·`obd raw`/7A8·7CE 엿보기/22ECD0 probe — CoreTest 1076 checks, 로그 재생 224 checks; 22C00B 실제 값 원문·7A8/7CE 엿보기는 다음 주행에서 확인
 - 상세 수치: [`VALIDATION.json`](VALIDATION.json), [`rom/build/MANIFEST_V1.json`](rom/build/MANIFEST_V1.json)
 
 ## 호환성

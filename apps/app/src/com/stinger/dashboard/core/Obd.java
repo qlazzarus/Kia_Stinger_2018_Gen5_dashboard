@@ -29,7 +29,7 @@ public final class Obd {
         public final String cmd;
         public final boolean fast;
         public final long every;
-        /** 느린 요청끼리 겹칠 때 먼저 묻는 순위(클수록 먼저). DPF 온도·차압만 1이다. */
+        /** 느린 요청끼리 겹칠 때 먼저 묻는 순위(클수록 먼저). 지금 등록된 요청은 모두 0이라 오래된 순이다. */
         public final int prio;
 
         Req(int key, int hdr, int sid, int id, String cmd, boolean fast, long every, int prio) {
@@ -105,6 +105,11 @@ public final class Obd {
 
     public static Req supportProbe(int base) {
         return new Req(0x10000 | base, H_ECM, 0x01, base, "01" + hex2(base), false, 0, 0);
+    }
+
+    /** 진단용 배터리 DID 후보 22ECD0. ALL에 넣지 않아 폴링하지 않고, 연결 때 한 번만 물어 원문을 남긴다. */
+    public static Req batteryProbe() {
+        return new Req(0x220000 | 0xECD0, H_ECM, 0x22, 0xECD0, "22ECD0", false, 0, 0);
     }
 
     /** pid가 속한 지원 비트맵 요청 번호(0x00, 0x20, …). */

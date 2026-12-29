@@ -42,6 +42,10 @@ public final class Items {
         0x8850, 0x8851, 0x8852, 0x8853, 0x8854, 0x8855, 0x8856, 0x8857, 0x8858, 0x885A, 0x885D, 0x885E, 0x885F, 0x8865, 0x886D, 0x886E, 0x886F,
         0x8876, 0x8877, 0x8878, 0x8879, 0x887B, 0x887C};
 
+    /** 22E0F1 DPF 온도 자리·환산·재생 기준. dt 항목과 Model.fixed(F_REGEN_TEMP)가 함께 쓴다. */
+    static final int DPF_TEMP_AT = 32;
+    static final double DPF_TEMP_MUL = 4.70588, DPF_TEMP_ADD = 99, DPF_REGEN_C = 550;
+
     public static final String[] GROUPS = {"주행", "연료", "DPF", "타이어", "배터리·기타", "엔진"};
     public static final Item[][] BY_GROUP;
     public static final Map<String, Item> ALL = new LinkedHashMap<String, Item>();
@@ -62,11 +66,13 @@ public final class Items {
             turbo = Obd.get(Obd.TURBO), cat = Obd.get(Obd.CAT);
         String[] w = {"앞 왼쪽", "앞 오른쪽", "뒤 왼쪽", "뒤 오른쪽"};
         Item[] tyre = new Item[8];
+        // 22C00B 답은 바퀴마다 [압력(×0.2 psi), 온도(raw−50°C), 상태, 0] 4바이트이고 순서는 앞왼쪽·앞오른쪽·뒤오른쪽·뒤왼쪽이다.
+        // OBDb Kia-Stinger 2018~2023 실차 캡처(예: A6 53 04 00 → 33.2psi/33°C)와 Kia 포럼의 바이트 설명이 일치한다.
+        // 그래서 뒤 두 바퀴가 바뀌지 않게 16(뒤왼쪽)·12(뒤오른쪽) 순으로 읽는다. 꼬리의 AB 96 반복은 바퀴 값이 아니다.
         for (int i = 0; i < 4; i++) {
-            int[] pi = {4, 8, 12, 16}, ti = {5, 9, 13, 17};
-            // 22C00B 답은 바퀴마다 [압력, 온도, ?, 상태] 4바이트다. CSV에서 3·4번 온도가 서로 바뀌어 있어 짝에 맞춰 고쳤다.
+            int[] pi = {4, 8, 16, 12}, ti = {5, 9, 17, 13};
             tyre[i] = num("tp" + i, w[i] + " 공기압", "psi", 0, 0, 60, false,
-                Src.obd(tpms, pi[i], Src.U8, .199098, 0), Src.at(0x593, 2 + i, Src.U8, 1, 0));
+                Src.obd(tpms, pi[i], Src.U8, .2, 0), Src.at(0x593, 2 + i, Src.U8, 1, 0));
             tyre[4 + i] = num("tt" + i, w[i] + " 온도", "°C", 0, -50, 120, false,
                 Src.obd(tpms, ti[i], Src.U8, 1, -50));
         }
@@ -114,19 +120,21 @@ public final class Items {
                 new Item("km", "재생 후 주행", "km", 0, 0, 9999, false, Item.SINCE,
                     Src.obd(since, 45, Src.BE24, .256, 0),
                     Src.app(Src.A_SINCE, "누적 거리에서 계산", "마지막 재생이 끝난 때의 누적 거리를 빼서 구합니다. Torque에서 본 거리를 넣으면 거기서부터 이어서 셉니다.")),
-                num("dt", "DPF 온도", "°C", 0, 0, 1299, false, Src.obd(dpf, 32, Src.U8, 4.70588, 99)),
+                num("dt", "DPF 온도", "°C", 0, 0, 1299, false, Src.obd(dpf, DPF_TEMP_AT, Src.U8, DPF_TEMP_MUL, DPF_TEMP_ADD)),
                 num("dp", "DPF 차압", "hPa", 0, -100, 1100, false,
                     Src.obd(dpf, 31, Src.U8, 4.31373, -100),
                     Src.obd(since, 36, Src.U8, 4.31373, 0)),
-                num("iat", "흡기 온도", "°C", 0, -48, 143, false, Src.obd(dpf, 20, Src.U8, .784314, -50), Src.at(0x547, 2, Src.U8, .75, -48)),
+                num("iat", "흡기 온도", "°C", 0, -50, 150, false, Src.obd(dpf, 20, Src.U8, .784314, -50), Src.at(0x547, 2, Src.U8, .75, -48)),
                 num("maf", "공기량", "g/s", 1, 0, 400, false, Src.obd(maf, 0, Src.BE16, .01, 0))
             },
             tyre,
             {
-                num("bv", "배터리 전압", "V", 1, 6, 18.75, false, Src.obd(bat, 7, Src.U8, .05, 6), Src.obd(volt, 0, Src.BE16, .001, 0), Src.fixed(0x549, Src.F_BV, 1, 0)),
-                num("ba", "배터리 전류", "A", 1, -327, 327, false, Src.obd(bat, 6, Src.U8, .1, 0), Src.fixed(0x549, Src.F_BA, 1, 0)),
+                // 22ED27: 이 차는 b6~b8(구식 배터리센서 자리)이 항상 0xFF다. b32~b37이 [전류·전압·온도] 16-bit 블록이다(빅엔디언).
+                // 실차 로그(12-28·12-29): b32..33 부호있는/10 A, b34..35 /1000+6 V(0142와 0.1V 안에서 일치), b36..37 /2−40 °C.
+                num("bv", "배터리 전압", "V", 1, 6, 18.75, false, Src.obd(bat, 34, Src.BE16, .001, 6), Src.obd(volt, 0, Src.BE16, .001, 0), Src.fixed(0x549, Src.F_BV, 1, 0)),
+                num("ba", "배터리 전류", "A", 1, -327, 327, false, Src.obd(bat, 32, Src.BE16S, .1, 0), Src.fixed(0x549, Src.F_BA, 1, 0)),
                 num("bs", "배터리 잔량", "%", 0, 0, 100, false, Src.obd(bat, 9, Src.U8, 1, 0), Src.fixed(0x549, Src.F_BS, 1, 0)),
-                num("bt", "배터리 온도", "°C", 0, -40, 88, false, Src.obd(bat, 8, Src.U8, .5, -40), Src.fixed(0x549, Src.F_BT, 1, 0)),
+                num("bt", "배터리 온도", "°C", 0, -40, 88, false, Src.obd(bat, 36, Src.BE16, .5, -40), Src.fixed(0x549, Src.F_BT, 1, 0)),
                 num("bh", "배터리 수명", "%", 0, 1, 100, false, Src.obd(bat, 10, Src.U8, 1, 0), Src.at(0x549, 6, Src.LO7, 1, 0)),
                 num("bc", "배터리 용량", "Ah", 0, 0, 200, false, Src.obd(bat, 20, Src.U8, 1, 0)),
                 num("baro", "대기압", "hPa", 0, 600, 1100, false, Src.obd(baroStd, 0, Src.U8, 10, 0), Src.obd(baro, 9, Src.U8, 13.72549, 0), Src.at(0x545, 0, Src.HI5, 14.3076, 611.92)),
@@ -140,6 +148,7 @@ public final class Items {
                 // 응답에서 서비스·번호(41 PID)를 뺀 데이터 기준. 실차 응답은 다음 주행 로그로 확인한다.
                 num("load", "엔진 부하", "%", 0, 0, 100, true, Src.obd(load, 0, Src.U8, 100.0 / 255, 0)),          // 0104
                 // 엔진 오일의 대체 출처: 0x492(0x8866) 데이터 4번(CrEmsEngOilTemp). 자리는 펌웨어로 확인했고 ×0.75−40은 미검증이다.
+                // 015C: 이 차 응답은 41 5C 00(1데이터 바이트 00=무효, -40°C가 아니다)뿐이다. 00/FF는 Model.none이 값 없음으로 본다.
                 num("oil", "엔진 오일", "°C", 0, -40, 215, false, Src.obd(oil, 0, Src.U8, 1, -40), Src.at(0x492, 4, Src.U8, .75, -40)), // 015C
                 num("thr", "스로틀 위치", "%", 0, 0, 100, false, Src.obd(thr, 0, Src.U8, 100.0 / 255, 0)),        // 0111
                 num("pedal", "가속 페달", "%", 0, 0, 100, false, Src.obd(pedal, 0, Src.U8, 100.0 / 255, 0)),      // 0149
@@ -148,10 +157,11 @@ public final class Items {
                 // 015D: (A×256+B)/128 − 210 °
                 num("inj", "분사 시점", "°", 1, -210, 302, false, Src.obd(inj, 0, Src.BE16, 1.0 / 128, -210)),   // 015D
                 num("tq", "엔진 토크", "%", 0, -125, 130, false, Src.obd(tq, 0, Src.U8, 1, -125)),                // 0162 (A−125)
+                // 013C: 이 차는 41 3C 01 8E(≈-0.2°C)만 고정이다. 0178 배기가스 온도와 맞지 않아 Model.none이 값 없음으로 본다.
                 num("cat", "촉매 온도", "°C", 0, -40, 1000, false, Src.obd(cat, 0, Src.BE16, 0.1, -40)),          // 013C
                 // 0178: b0=센서 지원 비트맵, b1..b2=센서1 (A×256+B)/10 − 40 °C
                 num("egt", "배기가스 온도", "°C", 0, -40, 1200, false, Src.obd(egt, 1, Src.BE16, 0.1, -40)),
-                // 0174: b0=터보 지원 비트맵, b1..b2=터보 A 회전수 (A×256+B)×10 rpm
+                // 0174: b0=터보 지원 비트맵, b1..b2=터보 A 회전수 (A×256+B)×10 rpm. 이 차는 41 74 00(1바이트, 지원 없음)이라 값이 없다.
                 num("turbo", "터보 회전수", "rpm", 0, 0, 250000, false, Src.obd(turbo, 1, Src.BE16, 10, 0))
             }
         };

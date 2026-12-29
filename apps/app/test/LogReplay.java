@@ -221,6 +221,7 @@ public class LogReplay {
                 Integer cc = sniffKeys.get(sk);
                 sniffKeys.put(sk, cc == null ? 1 : cc + 1);
                 sniffModel.frame(sm.key, sm.d, t);
+                if (sm.key == Obd.BAT && sm.d.length > 37) checkBattery(sniffModel, sm.d, base(f) + ":" + no + " sniff");
                 boolean foreign = sm.key != wantKey;
                 if (foreign) {
                     sniffForeign++;
@@ -307,18 +308,22 @@ public class LogReplay {
         } else if (key == Obd.VOLT && d.length >= 2) {
             valueChecked++;
             double bv = (((d[0] & 255) << 8) | (d[1] & 255)) * .001;
+            // 22ED27? b34..35? ?? ??? ??? ?? ???. ????? ??? ?? 0142? ???.
+            Model.Frame bf = m.frame(Obd.BAT);
+            if (bf != null && bf.d.length > 37 && m.now - bf.t <= 60000) {
+                int vu = ((bf.d[34] & 255) << 8) | (bf.d[35] & 255);
+                if (vu != 0xFFFF) bv = vu / 1000.0 + 6;
+            }
             check(near(m.shown("bv"), bv), where + " bv=" + m.shown("bv"));
-        } else if (key == Obd.BAT && d.length > 20) {
-            valueChecked++;
-            // 22ED27은 값이 없는 자리에 0xFF를 준다(Model.none 참고)
-            check(same(m.shown("bv"), bat(d[7] & 255, .05, 6)), where + " bat.bv=" + m.shown("bv"));
-            check(same(m.shown("ba"), bat(d[6] & 255, .1, 0)), where + " bat.ba=" + m.shown("ba"));
-            check(same(m.shown("bt"), bat(d[8] & 255, .5, -40)), where + " bat.bt=" + m.shown("bt"));
+        } else if (key == Obd.BAT && d.length > 37) {
+            checkBattery(m, d, where);
         } else if (key == Obd.TPMS_REQ && d.length > 17) {
             valueChecked++;
-            int raw = d[4] & 255;
+            // 빈 응답이면 Model이 최근 바퀴 값을 합치므로, 합쳐진 프레임에서 기대값을 낸다.
+            byte[] fd = m.frame(Obd.TPMS_REQ).d;
+            int raw = fd[4] & 255;
             // 센서가 보고하지 않으면 raw 0/255 -> "연결 중"으로 값 없음
-            double want = raw == 0 || raw == 255 ? Double.NaN : raw * .199098;
+            double want = raw == 0 || raw == 255 ? Double.NaN : raw * .2;
             check(same(m.shown("tp0"), want), where + " tp0=" + m.shown("tp0") + " raw=" + raw);
         } else if (key == Obd.FUEL && d.length > 4) {
             valueChecked++;
@@ -337,8 +342,20 @@ public class LogReplay {
         }
     }
 
-    static double bat(int raw, double mul, double add) {
-        return raw == 255 ? Double.NaN : raw * mul + add;
+    /** 22ED27 b32..37: 전류(부호 16-bit/10 A), 전압(/1000+6 V), 온도(/2−40 °C). 0xFFFF는 값 없음. */
+    static void checkBattery(Model m, byte[] d, String where) {
+        valueChecked++;
+        int cu = ((d[32] & 255) << 8) | (d[33] & 255);
+        int vu = ((d[34] & 255) << 8) | (d[35] & 255);
+        int tu = ((d[36] & 255) << 8) | (d[37] & 255);
+        double cur = cu == 0xFFFF ? Double.NaN : (short) cu / 10.0;
+        double vol = vu == 0xFFFF ? Double.NaN : vu / 1000.0 + 6;
+        double tmp = tu == 0xFFFF ? Double.NaN : tu / 2.0 - 40;
+        int soc = d[9] & 255;
+        check(same(m.shown("bv"), vol), where + " bat.bv=" + m.shown("bv"));
+        check(same(m.shown("ba"), cur), where + " bat.ba=" + m.shown("ba"));
+        check(same(m.shown("bt"), tmp), where + " bat.bt=" + m.shown("bt"));
+        check(same(m.shown("bs"), soc == 255 ? Double.NaN : soc), where + " bat.bs=" + m.shown("bs"));
     }
 
     static boolean same(double a, double b) {

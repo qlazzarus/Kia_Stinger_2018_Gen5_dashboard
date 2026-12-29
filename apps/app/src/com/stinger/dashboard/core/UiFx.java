@@ -39,7 +39,7 @@ public final class UiFx {
 
     /** 움직인 빠르기(0~1). full만큼 움직이면 1. */
     public static double rate(double delta, double full) {
-        if (Double.isNaN(delta) || full <= 0) return 0;
+        if (Double.isNaN(delta) || Double.isNaN(full) || full <= 0) return 0;
         double v = Math.abs(delta) / full;
         return v > 1 ? 1 : v;
     }
@@ -105,7 +105,7 @@ public final class UiFx {
 
     /** 두 색을 섞는다(ARGB 정수). t=0이면 a, 1이면 b. 막대 끝 띠(밝게)와 잔상(배경 쪽으로 어둡게)에 쓴다. */
     public static int mix(int a, int b, double t) {
-        if (t <= 0) return a;
+        if (Double.isNaN(t) || t <= 0) return a;
         if (t >= 1) return b;
         int aa = a >>> 24, ar = (a >>> 16) & 255, ag = (a >>> 8) & 255, ab = a & 255;
         int ba = b >>> 24, br = (b >>> 16) & 255, bg = (b >>> 8) & 255, bb = b & 255;

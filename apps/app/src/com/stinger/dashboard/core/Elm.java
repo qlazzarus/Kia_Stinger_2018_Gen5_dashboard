@@ -60,10 +60,15 @@ public final class Elm {
         return s.matches("01[0-9A-F]{2}|22[0-9A-F]{4}");
     }
 
+    /** 앞의 답이 늦게 온 것을 버린다. 끊임없이 들어와도 여기서 멈추지 않게 상한을 둔다. */
+    private void drain() throws IOException {
+        for (int n = 0; n < 512 && pipe.read(0) >= 0; n++) continue;
+    }
+
     private String send(String s, int ms) throws IOException {
         if (!allowed(s)) throw new IllegalArgumentException(s);
         // 앞의 답이 늦게 온 것은 버린다
-        while (pipe.read(0) >= 0) continue;
+        drain();
         pipe.write((s + "\r").getBytes("US-ASCII"));
         String r = prompt(s, ms);
         // 에코를 끄기 전에는 보낸 글자가 그대로 돌아온다
@@ -159,7 +164,7 @@ public final class Elm {
      *  블루투스가 주력이라 버스 전체를 다 받으면 넘치므로 OBD 진단 헤더(7E0~7EF)만, narrow면 ECM 응답(7E8)만 받는다.
      *  돌려주는 값은 실제로 걸린 수신 필터("7EX", "7E8")다. 둘 다 거절하면 전체 수신으로 물러나지 않고 IOException을 낸다(v3.0). */
     public String monitorStart(boolean narrow) throws IOException {
-        while (pipe.read(0) >= 0) continue;
+        drain();
         // 다른 진단기의 멀티프레임 통신에 우리가 흐름 제어를 보내지 않게 한다
         if (ok("ATCFC0")) fcOff = true;
         // 이전 요청의 수신 주소 필터(ATCRA7Ex)를 바꾼다. 7EX는 7E0~7EF(ECM·TCU 요청/응답)만 받는다.
@@ -174,6 +179,19 @@ public final class Elm {
         monitor = true;
         pipe.write("ATMA\r".getBytes("US-ASCII"));
         return filter;
+    }
+
+    /** 진단용: 지정한 응답 헤더 하나(예 7A8, 7CE)만 받아 ATMA로 엿듣는다. */
+    public String monitorStartRaw(String id) throws IOException {
+        drain();
+        if (ok("ATCFC0")) fcOff = true;
+        hdr = -1;
+        fcSet = false;
+        if (!ok("ATCRA" + id)) throw new IOException("수신 필터 " + id + "를 받아들이지 않음");
+        monBuf.setLength(0);
+        monitor = true;
+        pipe.write("ATMA\r".getBytes("US-ASCII"));
+        return id;
     }
 
     /** 엿듣기 중인지. ATMA가 스스로 끝나 '>'를 받으면 false가 된다. */
@@ -226,8 +244,9 @@ public final class Elm {
             if (c == '>') monitor = false;
         }
         if (monitor) {
-            // ATMA는 아무 글자나 보내면 멈추고 '>'를 보낸다
-            pipe.write("\r".getBytes("US-ASCII"));
+            // ATMA는 아무 글자나 보내면 멈추고 '>'를 보낸다.
+            // 빈 \r은 프롬프트에서 직전 명령(ATMA)을 되풀이하므로, ATMA 종료가 늦게 보이는 경합에서도 안전한 ATI를 보낸다
+            pipe.write("ATI\r".getBytes("US-ASCII"));
             long end = System.nanoTime() + AT_MS * 1000000L;
             while (true) {
                 long left = (end - System.nanoTime()) / 1000000;
@@ -347,13 +366,19 @@ public final class Elm {
                 // 7F에는 요청 번호가 없어 남의 거절과 구분할 수 없다. 우리 것으로 보고 기록만 한다.
                 if (r.state == NONE) {
                     r.code = m[2] & 255;
-                    // 0x78은 "조금 뒤에 답하겠다"이다. 이어서 답이 오면 그것을 쓴다
-                    if (r.code != 0x78) r.state = REFUSED;
+                    // 0x78(보류), 0x21(바쁨), 0x22(조건 미충족)은 일시 거절이라 미지원으로 확정하지 않는다
+                    if (r.code != 0x78 && r.code != 0x21 && r.code != 0x22) r.state = REFUSED;
                 }
                 continue;
             }
             int skip = q.sid == 1 ? 2 : 3;
-            if (m.length <= skip || (m[0] & 255) != q.sid + 0x40) {
+            if (m.length <= skip) {
+                // 데이터가 없는 양성 응답은 깨진 응답(우리 서비스)·남의 응답(다른 서비스)으로 나눈다
+                if ((m[0] & 255) == q.sid + 0x40) bad = true;
+                else if (positive(m)) r.foreign = true;
+                continue;
+            }
+            if ((m[0] & 255) != q.sid + 0x40) {
                 if (positive(m)) r.foreign = true;
                 continue;
             }
@@ -364,6 +389,7 @@ public final class Elm {
             }
             if (r.state != OK) {
                 r.state = OK;
+                r.code = 0; // 앞에 섞인 7F 거절 코드를 남기지 않는다
                 r.d = new byte[m.length - skip];
                 System.arraycopy(m, skip, r.d, 0, r.d.length);
             }

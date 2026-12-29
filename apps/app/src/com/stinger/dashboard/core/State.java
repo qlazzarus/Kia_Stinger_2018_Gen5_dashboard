@@ -34,6 +34,8 @@ public final class State {
     public boolean uiFx;
     /** 자동 화면: 설정을 나가거나 10초 뒤 주행→DPF→에코→타이어를 5초마다 순환. 사용자가 페이지를 고르면 꺼진다. 저장하지 않아 시동을 켤 때마다 꺼진 상태로 시작한다. */
     public boolean autoShow;
+    /** 진단용 원문 기록: 엿듣기 중 OBD 원문 줄(obd raw)과 TPMS/연료 ECU 필터 엿보기. 기본 켜짐(연결당 상한 있음). */
+    public boolean sniffRaw = true;
 
     // 작은 창 위치
     public int naviX = 604, naviY = 350, cpX = 604, cpY = 396;
@@ -53,6 +55,7 @@ public final class State {
         p.setProperty("price", "" + price);
         p.setProperty("log", "" + log);
         p.setProperty("uifx", "" + uiFx);
+        p.setProperty("sniffraw", "" + sniffRaw);
         p.setProperty("window", naviX + "|" + naviY + "|" + cpX + "|" + cpY);
         p.setProperty("obd", obdMac == null ? "" : obdMac);
         p.setProperty("obdusb", obdUsb == null ? "" : obdUsb);
@@ -89,7 +92,7 @@ public final class State {
         }
         try {
             String[] a = part(p, "life", 5);
-            double r = num(a[0]), h = num(a[1]), b = Double.parseDouble(a[2]), lr = num(a[3]), lh = num(a[4]);
+            double r = num(a[0]), h = num(a[1]), b = finite(a[2], true), lr = num(a[3]), lh = num(a[4]);
             s.lifeRaw = r;
             s.lifeH = h;
             s.leftBase = b;
@@ -105,7 +108,7 @@ public final class State {
         }
         try {
             String[] a = part(p, "regen", 5);
-            double ms = num(a[1]), from = Double.parseDouble(a[2]), g = Double.parseDouble(a[3]);
+            double ms = num(a[1]), from = finite(a[2], true), g = finite(a[3], true);
             int o = Integer.parseInt(a[4]);
             s.regenOn = Boolean.parseBoolean(a[0]);
             s.regenMs = ms;
@@ -128,10 +131,12 @@ public final class State {
         }
         s.log = !"false".equals(p.getProperty("log"));
         s.uiFx = "true".equals(p.getProperty("uifx"));
+        s.sniffRaw = !"false".equals(p.getProperty("sniffraw"));
         try {
             String[] a = part(p, "window", 4);
             int[] v = new int[4];
-            for (int i = 0; i < 4; i++) v[i] = Cfg.clamp(Integer.parseInt(a[i]), 0, 800);
+            int[] hi = {799, 479, 799, 479};
+            for (int i = 0; i < 4; i++) v[i] = Cfg.clamp(Integer.parseInt(a[i]), 0, hi[i]);
             s.naviX = v[0];
             s.naviY = v[1];
             s.cpX = v[2];
@@ -160,9 +165,17 @@ public final class State {
         return a;
     }
 
+    /** 시간·거리·연료량처럼 음수가 될 수 없는 값. NaN/Infinity/음수는 깨진 저장값으로 본다. */
     private static double num(String s) {
         double v = Double.parseDouble(s);
-        if (Double.isNaN(v) || Double.isInfinite(v)) throw new IllegalArgumentException(s);
+        if (Double.isNaN(v) || Double.isInfinite(v) || v < 0) throw new IllegalArgumentException(s);
+        return v;
+    }
+
+    /** NaN을 정상 센티널로 쓰는 값(leftBase, regenFrom, startG). Infinity와 음수는 거부한다. */
+    private static double finite(String s, boolean nanOk) {
+        double v = Double.parseDouble(s);
+        if (Double.isInfinite(v) || (!nanOk && Double.isNaN(v)) || v < 0) throw new IllegalArgumentException(s);
         return v;
     }
 }

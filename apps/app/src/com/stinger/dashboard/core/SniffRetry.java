@@ -15,12 +15,13 @@ public final class SniffRetry {
     /** drop()의 답: 같은 필터로 다시 / 7E8로 좁혀 다시 / 그만두기. */
     public static final int AGAIN = 0, NARROW = 1, STOP = 2;
 
-    private int drops;
+    private int drops, starts;
     private boolean narrow;
     private long startAt, nextAt;
 
     public void reset() {
         drops = 0;
+        starts = 0;
         narrow = false;
         startAt = 0;
         nextAt = Long.MIN_VALUE / 4;
@@ -43,6 +44,7 @@ public final class SniffRetry {
     /** ATMA를 시작했다. filter는 실제로 걸린 필터다. 어댑터가 7EX를 몰라 7E8로 시작했으면 더 좁힐 것이 없다. */
     public void started(long now, String filter) {
         startAt = now;
+        starts++;
         if ("7E8".equals(filter)) narrow = true;
     }
 
@@ -51,15 +53,18 @@ public final class SniffRetry {
         if (now - startAt >= GOOD_MS) drops = 0;
     }
 
-    /** 어댑터가 ATMA를 스스로 끝냈다. */
+    /** 어댑터가 ATMA를 스스로 끝냈다. 30초를 넘긴 세션이 반복돼도 연결당 시작 횟수는 MAX*2를 넘기지 않는다. */
     public int drop(long now) {
         stopped(now);
         drops++;
-        if (drops < MAX) {
+        if (drops < MAX && starts < MAX * 2) {
             nextAt = now + WAIT_MS[Math.min(drops, WAIT_MS.length) - 1];
             return AGAIN;
         }
-        if (narrow) return STOP;
+        if (narrow || starts >= MAX * 2) {
+            nextAt = Long.MAX_VALUE / 4; // reset() 전까지 다시 시작하지 않는다
+            return STOP;
+        }
         narrow = true;
         drops = 0;
         nextAt = now + WAIT_MS[0];

@@ -9,15 +9,23 @@ public final class IgnWatch {
     /** 켜져 있다가 신호가 이만큼 끊긴 뒤 다시 켜져 있으면 그 사이에 시동을 껐다 켠 것으로 본다. */
     static final long HOLE_MS = 60000;
 
-    private int last = UNKNOWN;
+    private int last = UNKNOWN, offSeen;
     private long onAt;
 
-    /** 0.25초마다 부른다. 시동이 새로 켜졌으면 true. */
+    /** 0.25초마다 부른다. 시동이 새로 켜졌으면 true. OFF는 두 표본이 이어져야 인정해 단발 글리치를 무시한다. */
     public boolean started(int state, long now) {
         if (state == UNKNOWN) return false;
-        boolean s = state == ON && (last != ON || now - onAt >= HOLE_MS);
-        last = state;
-        if (state == ON) onAt = now;
+        if (state == OFF) {
+            offSeen++;
+            if (offSeen < 2) return false;
+            last = OFF;
+            offSeen = 0;
+            return false;
+        }
+        offSeen = 0;
+        boolean s = last != ON || now - onAt >= HOLE_MS;
+        last = ON;
+        onAt = now;
         return s;
     }
 }

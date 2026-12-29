@@ -34,7 +34,7 @@ final class Ui {
     private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "3.0";
+    private static final String VERSION = "3.2";
 
     private final Core core;
     private final Model m;
@@ -137,8 +137,9 @@ final class Ui {
     void act(String a) {
         guard();
         long aNow = SystemClock.elapsedRealtime();
-        // 자동 화면이 도는 중에 사용자가 조작(페이지 선택 등)하면 즉시 자동을 끄고 그 조작을 그대로 처리한다
-        if (auto.active() && auto.pick(aNow)) {
+        // 자동 화면이 도는 중에 사용자가 조작하면 즉시 자동을 끄고, 설정에서 세는 10초도 조작마다 다시 센다.
+        // leave()보다 먼저 불러야 페이지를 고를 때 방금 켠 순환이 pick()에 꺼지지 않는다.
+        if (auto.pick(aNow)) {
             m.s.autoShow = false;
             m.save = true;
             note = "자동 화면을 멈췄습니다";
@@ -279,8 +280,9 @@ final class Ui {
         else if (k.equals("add")) c.add = lim(c.add + Double.parseDouble(v), -1000, 1000);
         else if (k.equals("on")) c.on = Integer.parseInt(v);
         else if (k.equals("lev")) {
-            int r = m.calc(ed.i, c).raw, p = Integer.parseInt(v);
-            if (r < 0) return;
+            Model.Val lv = m.calc(ed.i, c);
+            if (!lv.ok) return;
+            int r = lv.raw, p = Integer.parseInt(v);
             for (int j = 0; j < 4; j++) if (c.map[j] == r) c.map[j] = -1;
             c.map[p] = r;
         } else if (k.equals("reset")) {
@@ -1117,7 +1119,7 @@ final class Ui {
         } else if (i.kind == Item.LEVER && free) {
             lab("지금 위치", 16, 268, Gx.LEFT);
             for (int k = 0; k < 4; k++)
-                key2(100 + k * 108, 236, 102, 52, "lev:" + k, "" + Cfg.LEVERS.charAt(k), c.map[k] < 0 ? Gx.NONE : "" + c.map[k], v.raw < 0 ? OFF : v.value == k ? ON : 0);
+                key2(100 + k * 108, 236, 102, 52, "lev:" + k, "" + Cfg.LEVERS.charAt(k), c.map[k] < 0 ? Gx.NONE : "" + c.map[k], !v.ok ? OFF : v.value == k ? ON : 0);
         } else if (free) {
             double ms = c.mul >= 10 ? .1 : c.mul >= 1 ? .01 : c.mul >= .1 ? .005 : .0005;
             double as = Math.abs(c.add) >= 200 || i.id.equals("rpm") ? 1 : i.id.equals("flow") ? .1 : .5;
@@ -1136,7 +1138,7 @@ final class Ui {
         if (q == null) top = "사용하지 않음";
         else if (q.type == Src.APP) top = q.how;
         else if (v.src != null && v.src != q) top = f == null || m.now - f.t > Model.SLOW_MS ? "받은 값 없음" : "지금은 값이 없음";
-        else if (v.raw < 0) top = f == null || m.now - f.t > Model.SLOW_MS ? "받은 값 없음" : "지금은 값이 없음";
+        else if (!v.ok) top = f == null || m.now - f.t > Model.SLOW_MS ? "받은 값 없음" : "지금은 값이 없음";
         else if (i.kind == Item.SELECT || i.kind == Item.LEVER) top = "받은 값 " + v.raw;
         else {
             top = Fmt.num(Math.rint(v.in * 100) / 100) + " × " + Fmt.num(c.mul) + (c.add == 0 ? "" : (c.add < 0 ? " − " : " + ") + Fmt.num(Math.abs(c.add)));
@@ -1147,7 +1149,7 @@ final class Ui {
         if (more != null) g.text(more, 662, y += 24, 17, Gx.DIM, false, Gx.CENTER, 224);
         String s = Fmt.item(i, v.value);
         if (s != null) g.text("= " + s + " " + i.unit, 662, y += 24, 17, Gx.INK, true, Gx.CENTER, 224);
-        else if (v.raw >= 0) g.text("= 맞는 값 없음", 662, y += 24, 17, Gx.DIM, false, Gx.CENTER, 224);
+        else if (v.ok) g.text("= 맞는 값 없음", 662, y += 24, 17, Gx.DIM, false, Gx.CENTER, 224);
         if (odd) g.text("▲ 나올 수 없는 값", 662, y + 24, 17, Gx.WARN, false, Gx.CENTER, 224);
 
         if (i.id.equals("soot") || i.id.equals("regen") || i.id.equals("km")) {

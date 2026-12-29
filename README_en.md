@@ -53,7 +53,7 @@ v3.0 screens rendered from the real `Ui.java` with the PC harness (not device ph
 - **SD hook**: `ADB_ON` present → USB device ADB (`usb_device`, `mtp,adb`);
   absent → stock host/CarPlay restore. Hook v2 also installs/updates `dashboard.apk`
   from SD only when missing/changed (MD5 check) and launches it each boot.
-- **Dashboard app (`apps/`)**: `com.stinger.dashboard` v3.0 (versionCode 21). Reads OBD-II via
+- **Dashboard app (`apps/`)**: `com.stinger.dashboard` v3.2 (versionCode 23). Reads OBD-II via
   Bluetooth ELM327 (classic SPP) or USB OBDLink EX (FTDI user-space USB serial on Android 4.2.2).
   RSS/temperature/turbo/DPF/TPMS/battery values, drive CSV + signal logs, SD log copy, floating
   Stinger emblem launcher, USB permission helper (`UsbGrant`). See [`apps/README.md`](apps/README.md).
@@ -71,8 +71,10 @@ v3.0 screens rendered from the real `Ui.java` with the PC harness (not device ph
   v2.7 adds drive-mode message `0x84FA` (code number only); v2.8 adds ten engine standard PIDs (`0104 0111 0149 0159 015C 015D 0162 013C 0178 0174`) and an Engine group.
   v2.9 temporarily made 0x88xx CAN sources primary; v3.0 restores OBD-first defaults (0x88xx CAN is fallback), splits `시동 후 연비` (app) from `계기판 평균 연비` (0x5D7),
   excludes distance where fuel flow was missing, judges DPF regen from OBD `22E0F1` 550 °C, limits ATMA restarts (7EX → 7E8 → stop; no ALL filter), and marks signals this car never sends separately.
+  v3.1 is a core audit fix (polling slow starvation/NRC, ELM/ATMA stop, Sniffer, Model stale fuel/regen, AutoShow/IgnWatch/State/UI; CoreTest 1002 checks).
+  v3.2 decodes battery 22ED27 b32~b37 (signed current /10 A, voltage /1000+6 V, temperature /2−40 °C; b6~b8 are 0xFF on this car), fixes TPMS ×0.2 psi and rear-left/right order, keeps last valid TPMS values across empty responses while parked, hides 015C 00 / 013C 01 8E / 0174 single-byte values, and adds `obd raw` logging, 7A8/7CE 5 s diagnostic sniffs and a 22ECD0 probe (CoreTest 1076 checks, replay 224 checks; storage format 7).
 - **Status**: ROM V1 verified on PC and booted on the test vehicle; SD hook v1/v2 and ADB
-  install verified; app v2.1 USB OBDLink EX verified in long drive logs; app v2.2 other-tester coexistence is PC-tested (CoreTest 568 checks, log replay 103 checks) and pending real-car ATMA validation; app v2.3-v3.0 UI, eco view, Auto Display, 5-tab layout and v3.0 source/eco/ATMA rules are PC-rendered and CoreTest-verified (953 checks, replay 103 checks); ATMA behaviour and the 550 °C regen threshold still need real-car logs
+  install verified; app v2.1 USB OBDLink EX verified in long drive logs; app v2.2 other-tester coexistence is PC-tested (CoreTest 568 checks, log replay 103 checks) and pending real-car ATMA validation; app v2.3-v3.2 UI, eco view, Auto Display, 5-tab layout and v3.0-v3.2 rules are PC-rendered and CoreTest-verified (1076 checks, replay 224 checks); ATMA behaviour, 7A8/7CE diagnostic sniffs, the 550 °C regen threshold and a real-car 22C00B populated raw frame still need real-car logs
   (`apps/docs/VEHICLE_TEST.md`). See [`VALIDATION.json`](VALIDATION.json).
 
 ## Install / build
