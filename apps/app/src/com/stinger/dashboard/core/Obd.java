@@ -17,7 +17,8 @@ public final class Obd {
         FLOW = 0x10000 | 0x5E, VOLT = 0x10000 | 0x42,
         ATF = 0x220000 | 0x01A0, SOOT = 0x220000 | 0xED94, DPF = 0x220000 | 0xE0F1,
         SINCE = 0x220000 | 0xED03, BAT = 0x220000 | 0xED27, TPMS_REQ = 0x220000 | 0xC00B,
-        FUEL = 0x220000 | 0xB002, BARO = 0x220000 | 0xED01;
+        FUEL = 0x220000 | 0xB002, BARO = 0x220000 | 0xED01, SULFUR = 0x220000 | 0xED29,
+        CRANK = 0x220000 | 0xED05;
 
     /** 엔진 OBD 표준 PID(v2.8). 지원 비트맵(0100/0120/0140/0160)에 지원으로 나온 값 중 화면·기록에 쓰는 것. */
     public static final int LOAD = 0x10000 | 0x04, THR = 0x10000 | 0x11, PEDAL = 0x10000 | 0x49,
@@ -79,6 +80,8 @@ public final class Obd {
         // 온도·재생 추정도 같이 빠르게 갱신된다(추가 요청이 아니라서 부하 증가는 없다).
         add(H_ECM, 0x22, 0xE0F1, true, 0);
         add(H_ECM, 0x22, 0xED03, false, 120000);// 재생 후 주행거리, 차압(다른 식). 재생 정보는 매우 천천히
+        add(H_ECM, 0x22, 0xED29, false, 60000); // DPF 총 황(Sulfur) 질량 0.15259 mg/raw (OBDb STINGER_DPF_TOT_SULFUR_MASS)
+        add(H_ECM, 0x22, 0xED05, false, 30000); // 크랭크 토크 d[30]×600/255 Nm (다른 현대/기아 OBDb 정의, 스팅어 실차 변동 확인)
         add(H_ECM, 0x22, 0xED27, false, 30000);// 배터리
         add(H_TPMS, 0x22, 0xC00B, false, 30000); // 타이어 압력·온도(v2.0에서 30초)
         add(H_CLU, 0x22, 0xB002, false, 60000);  // 연료 잔량

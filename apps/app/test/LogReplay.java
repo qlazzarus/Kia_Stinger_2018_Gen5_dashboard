@@ -126,6 +126,16 @@ public class LogReplay {
         int no = 0;
         for (String line : lines) {
             no++;
+            if (line.contains(",link up @")) {
+                // 하루 한 파일에 재부팅 세션이 이어 붙어 시각이 0부터 다시 시작한다. 앱처럼 모델과 조립 버퍼를 새로 만든다.
+                model = new Model();
+                sniffModel = new Model();
+                foreignModel = new Model();
+                sniffer = new Sniffer();
+                seenKeys.clear();
+                fuelAt = -1;
+                fuelLeft = Double.NaN;
+            }
             Matcher m = LINE.matcher(line);
             if (!m.find()) continue;
             Rec r = new Rec();
@@ -153,7 +163,9 @@ public class LogReplay {
                 String input;
                 if (toks.length > 0) {
                     StringBuilder b = new StringBuilder();
-                    for (String t : toks) {
+                    for (String t : r.raw.trim().split("\\s+")) {
+                        // 로그가 자른 끝의 반쪽 CAN 토큰은 버리되, STOPPED 같은 어댑터 문구는 Elm.parse에 그대로 보여 준다.
+                        if (!frame(t) && t.matches("[0-9A-F]+")) continue;
                         if (b.length() > 0) b.append('\r');
                         b.append(t);
                     }
@@ -165,8 +177,8 @@ public class LogReplay {
                 if (rep.foreign) parseForeign++;
                 if (rep.state == st(r.state)) {
                     stateOk++;
-                } else if ("OK".equals(r.state) && logClipped(r)) {
-                    // 로그가 자르는 글자 수(220/120)에 걸려 우리 응답의 뒷부분이 로그에 없는 경우
+                } else if (logClipped(r) && ("OK".equals(r.state) || "BAD".equals(r.state) && rep.state == Elm.NONE)) {
+                    // 로그가 자르는 글자 수(220/120)에 걸려 우리 응답이나 뒤의 STOPPED가 로그에 없는 경우
                     clippedOwn++;
                     stat[5]++;
                     clippedLines.put(base(f) + ":" + no, r.kind + " " + r.cmd + " got " + name(rep.state)
@@ -371,6 +383,13 @@ public class LogReplay {
             // 0104 엔진 부하: 현재 앱 항목에는 없지만 표준 PID 응답으로 온전히 재조립되는지
             valueChecked++;
             check(sm.d.length >= 1 && fm.frame(0x10004) != null, where + " sniffed 0104");
+        } else if (sm.key == Obd.SULFUR && sm.d.length >= 2) {
+            valueChecked++;
+            int raw = ((sm.d[0] & 255) << 8) | (sm.d[1] & 255);
+            check(near(fm.shown("sulfur"), raw * .15259), where + " sniffed 22ED29 sulfur=" + fm.shown("sulfur"));
+        } else if (sm.key == Obd.CRANK && sm.d.length > 30) {
+            valueChecked++;
+            check(near(fm.shown("ctq"), (sm.d[30] & 255) * 600.0 / 255), where + " sniffed 22ED05 ctq=" + fm.shown("ctq"));
         }
     }
 

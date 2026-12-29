@@ -273,6 +273,8 @@ public final class Model {
         if (q.type == Src.OBD) {
             // TPMS는 센서가 아직 보고하지 않을 때 raw 0(0 psi / -50°C)이나 255를 준다. "연결 중"으로 다룬다.
             if (i.id.startsWith("tp") || i.id.startsWith("tt")) return raw == 0 || raw == 255;
+            // 2201A0(TCM)은 엔진이 멈춰 회전수를 싣지 않을 때 d[4:6]=0000을 준다. 이 자리(RPM 대체)의 0은 값 없음으로 본다.
+            if (i.id.equals("rpm") && q.can == Obd.ATF) return raw == 0;
             // 22ED27: 이 차는 b6~b8이 0xFF라 b32~b37의 16-bit 블록에서 읽는다(v3.2).
             // 전압(b34)·온도(b36)의 0xFFFF, 전류(b32, 부호)의 0xFFFF(-0.1A)는 값 없음. U8 직접 설정은 255를 지킨다.
             if (i.id.equals("bv") || i.id.equals("ba") || i.id.equals("bt")) {

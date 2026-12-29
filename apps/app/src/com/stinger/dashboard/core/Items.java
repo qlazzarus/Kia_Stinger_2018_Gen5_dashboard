@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 값 51개의 목록과 처음 식.
+ * 값 53개의 목록과 처음 식.
  * 식의 출처: i30-pd-dashboard의 신호 환산식(MIT), 내비 펌웨어의 com.lge.ivi.message 클래스, opendbc,
  * 그리고 스팅어 2.2 디젤에서 Torque Pro로 확인한 Stinger2018_D22_TorquePIDs.csv.
  * 내비 메시지 0x84xx·0x86xx는 실차에서 확인했으므로 앞(기본)에 둔다.
@@ -60,7 +60,8 @@ public final class Items {
             flow = Obd.get(Obd.FLOW), volt = Obd.get(Obd.VOLT),
             atf = Obd.get(Obd.ATF), soot = Obd.get(Obd.SOOT), dpf = Obd.get(Obd.DPF),
             since = Obd.get(Obd.SINCE), bat = Obd.get(Obd.BAT), tpms = Obd.get(Obd.TPMS_REQ), fuel = Obd.get(Obd.FUEL),
-            baro = Obd.get(Obd.BARO), baroStd = Obd.get(Obd.BARO_STD),
+            baro = Obd.get(Obd.BARO), baroStd = Obd.get(Obd.BARO_STD), sulfur = Obd.get(Obd.SULFUR),
+            crank = Obd.get(Obd.CRANK),
             load = Obd.get(Obd.LOAD), oil = Obd.get(Obd.OIL), thr = Obd.get(Obd.THR), pedal = Obd.get(Obd.PEDAL),
             rail = Obd.get(Obd.RAIL), inj = Obd.get(Obd.INJ), tq = Obd.get(Obd.TQ), egt = Obd.get(Obd.EGT),
             turbo = Obd.get(Obd.TURBO), cat = Obd.get(Obd.CAT);
@@ -78,7 +79,11 @@ public final class Items {
         }
         BY_GROUP = new Item[][] {
             {
-                num("rpm", "회전수", "rpm", 0, 0, 7000, true, Src.obd(rpm, 0, Src.BE16, .25, 0), Src.at(0x316, 2, Src.LE16, .25, 0)),
+                num("rpm", "회전수", "rpm", 0, 0, 7000, true,
+                    Src.obd(rpm, 0, Src.BE16, .25, 0),
+                    // 2201A0(TCM 7E1→7E9) d[4:6] BE ÷4. 엿듣기 중 010C가 없을 때 사용한다(OBDb STINGER_RPM_7E1).
+                    Src.obd(atf, 4, Src.BE16, .25, 0),
+                    Src.at(0x316, 2, Src.LE16, .25, 0)),
                 num("spd", "속도", "km/h", 0, 0, 260, true, Src.at(AVN, 3, Src.U8, 1, 0), Src.at(0x8611, 1, Src.U8, 1, 0)),
                 num("num", "기어 단수", "단", 0, 0, 8, true, Src.obd(atf, 21, Src.U8, 1, 0), Src.at(0x112, 1, Src.LO4, 1, 0)),
                 new Item("lev", "변속 레버", "", 0, 0, 3, true, Item.LEVER,
@@ -92,7 +97,11 @@ public final class Items {
                     // 펌웨어(TmuEventPCanDataEMS19.parse)에서 CrEmsBstPre의 자리(데이터 2번의 위 4비트, 3번)는 확인했다. 곱하기 1.322는 미검증이다.
                     Src.fixed(0x492, Src.F_BOOST, 1.322, 0, "0x492b", "0x492 LG식", true, "b2의 위 4비트와 b3을 이어서 읽습니다. 환산식은 실차에서 확인하지 않았습니다.")),
                 new Item("lock", "락업 클러치", "", 0, 0, 1, true, Item.SELECT,
-                    Src.obd(atf, 22, Src.BIT4, 1, 0), Src.at(0x111, 7, Src.LO2, 1, 0)).labels("OFF", "ON", "ON인 값")
+                    Src.obd(atf, 22, Src.BIT4, 1, 0), Src.at(0x111, 7, Src.LO2, 1, 0)).labels("OFF", "ON", "ON인 값"),
+                // 22ED05 ECM d[30] ×600/255 Nm. 스팅어 OBDb 정의에는 없고, i30·K5·Sportage 등 현대/기아 OBDb의
+                // Crankshaft torque 정의와 실차 22ED05 d[30] 변동(7→16.5, 54→127 Nm)·d[31] 상관(r≈0.97)을 근거로 한 [추정] 값이다.
+                // 신호 확인 '엔진' 그룹은 10칸이 꽉 차서(2열×5줄) '주행' 그룹 끝에 둔다.
+                num("ctq", "크랭크 토크", "Nm", 0, 0, 600, false, Src.obd(crank, 30, Src.U8, 600.0 / 255, 0))
             }, {
                 num("flow", "순간 소모량", "L/h", 1, 0, 60, true, Src.obd(flow, 0, Src.BE16, .05, 0), Src.at(0x200, 0, Src.LE16, .04608, 0)),
                 num("used", "총소모량", "L", 1, 0, 99, true, Src.app(Src.A_USED, "순간 소모량을 더함", "시동을 건 뒤 순간 소모량을 계속 더합니다. 계기판과 다르면 순간 소모량의 곱하기를 고칩니다.")),
@@ -108,10 +117,14 @@ public final class Items {
                     Src.obd(fuel, 4, Src.U8, .5, 0),
                     Src.app(Src.A_LEFT, "넣은 양 − 쓴 양", "주유한 뒤 한 번 넣어 주면, 그다음부터 쓴 만큼 앱이 뺍니다.")),
                 num("dte", "주행 가능 거리", "km", 0, 0, 1500, false, Src.fixed(0x5D7, Src.F_DTE, 1, 0)),
-                num("odo", "누적 거리", "km", 0, 1, 999999, false, Src.fixed(0x5D7, Src.F_ODO_5D7, 1, 0), Src.fixed(0x84ED, Src.F_ODO_84ED, 1, 0))
+                // 22B002(7C6→7CE) d[6:9] BE24 = 계기판 누적 거리(km). 엿듣기에서 0x5D7/0x84ED가 없을 때 사용한다.
+                num("odo", "누적 거리", "km", 0, 1, 999999, false, Src.fixed(0x5D7, Src.F_ODO_5D7, 1, 0), Src.fixed(0x84ED, Src.F_ODO_84ED, 1, 0),
+                    Src.obd(fuel, 6, Src.BE24, 1, 0))
             }, {
                 // 0x492 데이터 4번(0x8866)은 펌웨어에서 엔진 오일 온도(CrEmsEngOilTemp)라서 v2.9에서 DPF 잔량의 CAN 후보를 뺐다.
                 num("soot", "DPF 잔량", "g", 1, 0, 99, false, Src.obd(soot, 7, Src.U8, .38824, 0)),
+                // 22ED29 ECM 응답 d[0:2] BE ×0.15259 = DPF 총 황(Sulfur) 질량 mg (OBDb STINGER_DPF_TOT_SULFUR_MASS).
+                num("sulfur", "DPF 황", "mg", 1, 0, 9999, false, Src.obd(sulfur, 0, Src.BE16, .15259, 0)),
                 new Item("regen", "재생 여부", "", 0, 0, 1, false, Item.SELECT,
                     Src.obdFixed(dpf, Src.F_REGEN_TEMP, "OBD 22E0F1 (DPF 550°C 이상)", "OBD 22E0F1의 DPF 온도가 550°C 이상이면 재생 중으로 봅니다."),
                     // 0x492 데이터 5번의 하위 2비트는 펌웨어 이름이 DpfLampStat(경고등)이고 1=재생 중은 i30식 가정이다.
@@ -131,7 +144,9 @@ public final class Items {
             {
                 // 22ED27: 이 차는 b6~b8(구식 배터리센서 자리)이 항상 0xFF다. b32~b37이 [전류·전압·온도] 16-bit 블록이다(빅엔디언).
                 // 실차 로그(12-28·12-29): b32..33 부호있는/10 A, b34..35 /1000+6 V(0142와 0.1V 안에서 일치), b36..37 /2−40 °C.
-                num("bv", "배터리 전압", "V", 1, 6, 18.75, false, Src.obd(bat, 34, Src.BE16, .001, 6), Src.obd(volt, 0, Src.BE16, .001, 0), Src.fixed(0x549, Src.F_BV, 1, 0)),
+                num("bv", "배터리 전압", "V", 1, 6, 18.75, false, Src.obd(bat, 34, Src.BE16, .001, 6), Src.obd(volt, 0, Src.BE16, .001, 0),
+                    // 22B002(7C6→7CE) d[5] ÷12.8 = 계기 클러스터 전압(V). 엿듣기에서 BAT/0142가 없을 때 대체.
+                    Src.obd(fuel, 5, Src.U8, 1.0 / 12.8, 0), Src.fixed(0x549, Src.F_BV, 1, 0)),
                 num("ba", "배터리 전류", "A", 1, -327, 327, false, Src.obd(bat, 32, Src.BE16S, .1, 0), Src.fixed(0x549, Src.F_BA, 1, 0)),
                 num("bs", "배터리 잔량", "%", 0, 0, 100, false, Src.obd(bat, 9, Src.U8, 1, 0), Src.fixed(0x549, Src.F_BS, 1, 0)),
                 num("bt", "배터리 온도", "°C", 0, -40, 88, false, Src.obd(bat, 36, Src.BE16, .5, -40), Src.fixed(0x549, Src.F_BT, 1, 0)),

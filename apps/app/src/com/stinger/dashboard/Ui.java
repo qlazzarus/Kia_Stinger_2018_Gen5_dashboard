@@ -34,7 +34,7 @@ final class Ui {
     private static final String[] TAB = {"주행", "DPF", "에코", "타이어·배터리", "신호 확인"};
     private static final int ON = 1, OFF = 2, GO = 4, BOLD = 8, BIG = 16;
     private static final String NO_ENGINE = "내비가 엔진 신호를 보내지 않아 OBD 어댑터가 필요합니다 (신호 확인 → 연결)";
-    private static final String VERSION = "3.4";
+    private static final String VERSION = "3.4.1";
 
     private final Core core;
     private final Model m;
@@ -538,7 +538,7 @@ final class Ui {
             }
         }
         if (Double.isNaN(rpm) && core.noEngineSignal()) g.text(NO_ENGINE, 400, 28, 16, Gx.DIM, false, Gx.CENTER, 740);
-        else if (Double.isNaN(rpm) && core.obd.status().contains("엿듣는 중")) g.text("OBD 엿듣는 중 · RPM은 CAN 0x316에서 기다리는 중", 400, 28, 16, Gx.DIM, false, Gx.CENTER, 740);
+        else if (Double.isNaN(rpm) && core.obd.status().contains("엿듣는 중")) g.text("OBD 엿듣는 중 · RPM은 TCM 2201A0 응답을 기다리는 중", 400, 28, 16, Gx.DIM, false, Gx.CENTER, 740);
         for (int i = 0; i < 5; i++) g.text("" + i, 16 + i * 153.6f, 54, 16, Gx.DIM, false, i == 0 ? Gx.LEFT : Gx.CENTER, 99);
         g.text("×1000  5", 784, 54, 16, Gx.DIM, false, Gx.RIGHT, 120);
 

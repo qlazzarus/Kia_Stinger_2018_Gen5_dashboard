@@ -1408,6 +1408,11 @@ public class CoreTest {
         is("sniff mixed 0133 bytes", "65", msgs.size() > 0 ? hex(msgs.get(0).d) : null);
         is("sniff mixed 0104 bytes", "65", msgs.size() > 1 ? hex(msgs.get(1).d) : null);
         eq("sniff mixed 22ED05 len", 33, msgs.size() > 2 ? msgs.get(2).d.length : -1);
+        Model ctm = new Model();
+        if (msgs.size() > 2) {
+            ctm.frame(msgs.get(2).key, msgs.get(2).d, 3000);
+            near("sniff 22ED05 crank torque", (msgs.get(2).d[30] & 255) * 600.0 / 255, ctm.shown("ctq"), 1e-6);
+        }
 
         // 21:07:33 probe 0140 로그: 남의 22ED29 멀티프레임(0F=15바이트)과 0104
         Sniffer sp = new Sniffer();
@@ -1424,7 +1429,29 @@ public class CoreTest {
         is("sniff 22ED29 count", 2, got.size());
         is("sniff 22ED29 key", 0x22ED29, got.size() > 0 ? got.get(0) : null);
         eq("sniff 22ED29 len", 12, msgs.size() > 0 ? msgs.get(0).d.length : -1);
+        if (msgs.size() > 0) {
+            Model slm = new Model();
+            slm.frame(msgs.get(0).key, msgs.get(0).d, 4000);
+            int sr = ((msgs.get(0).d[0] & 255) << 8) | (msgs.get(0).d[1] & 255);
+            near("sniff 22ED29 sulfur mg", sr * .15259, slm.shown("sulfur"), 1e-6);
+        }
         is("sniff 22ED29+0104", 0x10004, got.size() > 1 ? got.get(1) : null);
+
+        // 12:30 로그 22B002 응답: 연료 58.5 L · 계기전압 14.22 V · 누적거리 213093 km
+        Sniffer sf = new Sniffer();
+        String[] fuel = {"7CE100F62B002E00000", "7CE210075B603406500", "7CE2200000000000000"};
+        Sniffer.Msg fm2 = null;
+        for (int i = 0; i < fuel.length; i++) fm2 = sf.feed(fuel[i], 4100 + i);
+        is("sniff 22B002 key", Obd.FUEL, fm2 == null ? null : Integer.valueOf(fm2.key));
+        eq("sniff 22B002 len", 12, fm2 == null ? -1 : fm2.d.length);
+        if (fm2 != null) {
+            Model bm = new Model();
+            bm.frame(fm2.key, fm2.d, 4100);
+            near("sniff 22B002 fuel L", fm2.d[4] * .5, bm.shown("left"), 1e-9);
+            near("sniff 22B002 cluster V", (fm2.d[5] & 255) / 12.8, bm.shown("bv"), 1e-6);
+            int odoRaw = ((fm2.d[6] & 255) << 16) | ((fm2.d[7] & 255) << 8) | (fm2.d[8] & 255);
+            near("sniff 22B002 odo", odoRaw, bm.shown("odo"), 1e-6);
+        }
 
         // OBD가 아닌 차량 CAN(545 …)은 무시하고, OBD 요청(7E0 02 01 0C)은 활동으로만 센다
         Sniffer se = new Sniffer();
@@ -1582,7 +1609,7 @@ public class CoreTest {
         is("num zero", "0", Fmt.num(0));
         is("hm", "1:05", Fmt.hm(65 * 60000 + 59000));
         is("hex", "0A", Fmt.hex2(10));
-        eq("items", 51, Items.ALL.size());
+        eq("items", 53, Items.ALL.size());
     }
 
     static String num(double v, int k) {
@@ -1597,7 +1624,7 @@ public class CoreTest {
         Drive.row(b, "d,t", null, m);
         String[] h = Drive.header().trim().split(",", -1), r = b.toString().split(",", -1);
         eq("columns", h.length, r.length);
-        eq("columns without diagnostics", 8 + 51, h.length);
+        eq("columns without diagnostics", 8 + 53, h.length);
         for (int i = 2; i < r.length; i++) is("blank " + h[i], "", r[i].trim());
         feed(m, OK, 1000);
         m.tick(1000);
@@ -2229,6 +2256,48 @@ public class CoreTest {
         is("v34 connected then drop 60s", true, w5.due(IgnWatch.ON, false, 1160000));
     }
 
+    /** v3.4.1: 2201A0 TCM d[4:6] RPM 대체, 22ED29 DPF 황, 22B002 계기전압·주행거리 대체, 22ED05 크랭크 토크. */
+    static void v341() {
+        Model m = new Model();
+        byte[] atf = new byte[24];
+        atf[4] = 0x0C;
+        atf[5] = (byte) 0xD0; // 0x0CD0 = 3280 -> 820 rpm
+        m.frame(Obd.ATF, atf, 1000);
+        eq("v341 rpm from 2201A0", 820, m.shown("rpm"));
+        m.frame(Obd.RPM, b("1F 40"), 1000); // 010C = 2000 rpm
+        eq("v341 rpm 010C preferred", 2000, m.shown("rpm"));
+        Model z = new Model();
+        z.frame(Obd.ATF, new byte[24], 1000); // d[4:6]=0000 is no RPM
+        eq("v341 rpm 2201A0 zero none", Double.NaN, z.shown("rpm"));
+
+        byte[] sulf = new byte[12];
+        sulf[0] = 0x07;
+        sulf[1] = (byte) 0xD5; // 0x07D5 = 2005 -> 305.94295 mg
+        m.frame(Obd.SULFUR, sulf, 1000);
+        near("v341 sulfur 07D5", 0x07D5 * .15259, m.shown("sulfur"), 1e-4);
+
+        byte[] fuel = new byte[12];
+        fuel[4] = 0x75; // 58.5 L
+        fuel[5] = (byte) 181; // 181 / 12.8 = 14.140625 V
+        fuel[6] = 0x03;
+        fuel[7] = 0x40;
+        fuel[8] = 0x65; // 213093 km
+        Model v = new Model();
+        v.frame(Obd.FUEL, fuel, 1000);
+        near("v341 fuel left", 58.5, v.shown("left"), 1e-6);
+        near("v341 cluster voltage fallback", 181 / 12.8, v.shown("bv"), 1e-3);
+        near("v341 odometer fallback", 213093, v.shown("odo"), 1e-6);
+
+        byte[] crank = new byte[33];
+        crank[30] = 54; // 54 * 600/255 = 127.059 Nm
+        Model c = new Model();
+        c.frame(Obd.CRANK, crank, 1000);
+        near("v341 crank torque 54", 54 * 600.0 / 255, c.shown("ctq"), 1e-6);
+        crank[30] = 7;
+        c.frame(Obd.CRANK, crank, 2000);
+        near("v341 crank torque 7", 7 * 600.0 / 255, c.shown("ctq"), 1e-6);
+    }
+
     public static void main(String[] a) throws Exception {
         drive();
         formulas();
@@ -2250,6 +2319,7 @@ public class CoreTest {
         v32();
         v33();
         v34();
+        v341();
         sniff();
         auto();
         tone();
