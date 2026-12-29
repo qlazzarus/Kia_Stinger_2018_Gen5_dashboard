@@ -176,7 +176,8 @@ final class Recorder {
         return pending ? "SD 기록 " + hm + " · 새 기록 대기" : "SD 기록됨 " + hm;
     }
 
-    private void flush() {
+    /** 쌓인 기록을 io 스레드로 넘긴다. 종료 직전 Core가 바로 부른다. */
+    void flush() {
         if (buf.length() == 0) return;
         final String s = buf.toString();
         buf.setLength(0);

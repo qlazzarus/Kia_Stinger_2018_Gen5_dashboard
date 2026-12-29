@@ -5,9 +5,9 @@
 
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
-- 현재 릴리스: **v3.3 (versionCode 24)** — [`dashboard.apk`](dashboard.apk)
-- APK SHA-256: `34F5340A41A5124BEE37E4E09B3B96DC28C03BF9C32BAA2DABF2BCECB8F40792`
-- CoreTest: **1110 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV 이름/헤더 시험 포함
+- 현재 릴리스: **v3.4 (versionCode 25)** — [`dashboard.apk`](dashboard.apk)
+- APK SHA-256: `EAE3B2BC9A9506551B8BDB63347DFB626C2625424691BDDE6388CF5CF8E16E7B`
+- CoreTest: **1131 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV·시동 중 OBD 미연결 60초 종료 시험 포함
 - 로그 재생 시험: 실제 `sig_*.csv` 19개 **248 checks, 0 failed** (`app/replay.ps1`)
 
 ## 구성
@@ -67,6 +67,7 @@ SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2
   디젤 기준: RPM 2200부터 주황·3000부터 빨강(색은 1초 유지), DPF 잔량 12 g 초과 주황·16 g(재생 시도선)부터 빨강, 냉각수 85~95°C 정상.
 - 자동 화면(v2.4~v3.0): `신호 확인 → 연결`에서 켜고 **10초 안에 다른 페이지로 이동하거나 10초가 지나면** **주행 → DPF → 에코 → 타이어**를 5초마다 순환합니다.
   순환 중 사용자가 페이지를 고르면 즉시 그 페이지로 가고 자동 화면이 꺼집니다. 다른 페이지에서의 10초 유휴 시작은 없고, 시동을 켤 때마다 꺼진 상태로 시작합니다(v2.6). 화면 갱신은 4fps(0.25초)이며 막대는 실제 경과 시간으로 부드럽게 움직입니다.
+- 시동 중 OBD(Bluetooth/USB)가 연결되지 않은 상태가 **60초 연속**이면 앱을 종료합니다(v3.4, 연결되면 리셋·끊기면 다시 60초·시동 OFF면 취소, `DashService`는 `START_NOT_STICKY`).
 - 주행 기록 CSV(2초마다, 시동 끄면 저장)는 **하루 한 파일** `drive_yyyyMMdd.csv`에 이어 쓰고(항목이 바뀐 업데이트면 `_2` 새 헤더), 신호 원본 로그도 하루 한 파일 `sig_yyyyMMdd.csv`(8MB 초과 시 `_2`). SD카드 자동 로그 복사(`sd-card/`)
 - 2단계 플로팅 진입점: 대시보드가 앞에 없을 때 DPF 값이 없으면 스팅어 엠블럼 아이콘, 값이 들어오면 DPF 미니 창
 - USB 권한 도우미 `UsbGrant`(루트 부팅 훅이 실행) — 이 내비에 USB 권한 창이 없어 LGE `IUsbManager.getDeviceList(Bundle)`로
@@ -149,6 +150,12 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
   [`app/assets/NOTICE.txt`](app/assets/NOTICE.txt)와 루트 [`../NOTICE.md`](../NOTICE.md)에 있습니다.
 - Stinger 2.2 디젤 UDS/DID 정의 일부는 **OBDb/Kia-Stinger** (CC BY-SA 4.0, https://github.com/OBDb/Kia-Stinger)를 참고했습니다.
 
+
+## v3.4 변경 요약
+
+- **시동 중 OBD 미연결 60초 자동 종료(B안)**: `ExitWatch`가 시동 ON + `연결됨…`(엿듣기 포함)이 아닌 상태를 60초 세면 종료. 연결되면 리셋, 끊기면 다시 60초, 시동 OFF/UNKNOWN이면 취소. 설정 화면 예외 없음.
+- 종료: 로그·CSV·상태를 io 스레드에서 동기 flush한 뒤 `obd 종료: 시동 중 OBD 연결 없음 60초` 기록 → `stopService(DashService)` → `ACTION_EXIT` 방송으로 `MainActivity.finish()` → 0.8초 뒤 프로세스 종료. `DashService.onStartCommand`는 `START_NOT_STICKY`.
+- 검증: CoreTest **1131 checks, 0 failed**, 로그 재생 **248 checks, 0 failed**. 버전 versionCode 25 / versionName 3.4. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0s절
 
 ## v3.3 변경 요약
 

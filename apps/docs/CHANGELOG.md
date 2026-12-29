@@ -1,7 +1,7 @@
 # 스팅어 대시보드 앱 변경 기록
 
 대상: `apps/app` (원래 로컬 작업 경로: `stinger-dashboard\app`)
-마지막 빌드: v3.3 (versionCode 24), 2026-12-29
+마지막 빌드: v3.4 (versionCode 25), 2026-12-29
 
 이 문서는 앱 작업 이력과 OBD 요청표·제약을 기록한 것이다(저장소에서는 `apps/docs/CHANGELOG.md`).
 SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-card/README.md), 실차 검증 요약은 [`VEHICLE_TEST.md`](VEHICLE_TEST.md)에 있다.
@@ -408,6 +408,19 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 - **시험**: CoreTest **1110 checks, 0 failed**, 로그 재생 **248 checks, 0 failed** (19개 로그, 새 `sig_20261229_123013.csv` 포함).
 - **버전**: versionCode 24 / versionName 3.3. APK SHA-256 `34F5340A41A5124BEE37E4E09B3B96DC28C03BF9C32BAA2DABF2BCECB8F40792`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.2 E: 파일은 임시 `dashboard-v3.2-E-backup.apk`). GitHub `main`·`double-obd`에 v3.3을 올렸다.
 
+---
+
+## 0s. v3.4 변경 (versionCode 25, 2026-12-29 시동 중 OBD 미연결 60초 자동 종료)
+
+B안으로 확정한 기능이다. 시동이 켜져 있는 동안 OBD(Bluetooth/USB)가 연결되지 않은 상태가 **60초 연속**이면 앱을 끈다.
+
+- **판정(`core/ExitWatch.java`)**: `Core.tick()`(0.25초)에서 `ignState()`와 `obd.status().startsWith("연결됨")`를 넘긴다. 시동 ON + 미연결이면 첫 순간부터 60초를 세고, `연결됨`(Bluetooth/USB, `연결됨 · 엿듣는 중(ATMA ALL)` 포함)이면 타이머를 지운다. 연결 뒤 끊기면 끊긴 순간부터 다시 60초. 시동 OFF/UNKNOWN이면 타이머를 지운다. 어댑터 미선택과 `연결 중…`도 미연결로 본다. OBD 설정 화면을 열어 둔 중에도 예외 없이 적용한다.
+- **종료(`Core.exitNoObd`)**: `obd 종료: 시동 중 OBD 연결 없음 60초`를 신호 로그에 남기고 `Recorder.flush()`·`DriveLog.save()`·`Store.save()`를 io 스레드에서 동기 대기(최대 1.5초)한 뒤 `stopService(DashService)`(플로팅 DPF 창 제거) → `com.stinger.dashboard.action.EXIT` 앱 내부 방송으로 `MainActivity.finish()` → 0.8초 뒤 `Process.killProcess`.
+- `DashService.onStartCommand`를 `START_STICKY` → **`START_NOT_STICKY`**로 바꿔 시스템 자동 재시작을 막았다. 부팅 훅(`stinger_hook.sh`)은 부팅 때만 `MainActivity`를 실행하므로 **이번 시동 사이클에서는 다시 뜨지 않는다**(다음 부팅 또는 사용자가 직접 실행하면 다시 시작하고, 여전히 미연결이면 다시 60초 뒤 종료).
+- **시험**: CoreTest **1131 checks, 0 failed** (ExitWatch: 59.999초 아님/60초 종료, 연결 리셋, 연결 후 끊김 60초, 재연결 리셋, 시동 OFF 취소, UNKNOWN 미종료), 로그 재생 **248 checks, 0 failed**.
+- **버전**: versionCode 25 / versionName 3.4. APK SHA-256 `EAE3B2BC9A9506551B8BDB63347DFB626C2625424691BDDE6388CF5CF8E16E7B`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.3 E: 파일은 임시 `dashboard-v3.3-E-backup.apk`). GitHub `main`·`double-obd`에 v3.4를 올렸다.
+- **실차 확인 필요**: 시동 ON 후 60초 무연결 종료, 주행 중 연결 해제 60초 종료, 재연결 리셋, 종료 뒤 액티비티·플로팅 창·서비스·프로세스가 남지 않는지, 다음 부팅에서 다시 실행되는지.
+
 ## 1. 무엇을 바꿨나 (요약)
 
 ### 배경
@@ -631,12 +644,12 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 ## 4. 빌드 결과
 
 - 명령: `powershell -ExecutionPolicy Bypass -File app\build.ps1`
-- CoreTest: **1110 checks, 0 failed** (v3.2 1076 checks), 로그 재생(`replay.ps1`): **248 checks, 0 failed** (v3.2 224 checks; 새 12:30 로그 포함 19개 파일)
+- CoreTest: **1131 checks, 0 failed** (v3.3 1110 checks), 로그 재생(`replay.ps1`): **248 checks, 0 failed** (19개 파일)
 - APK: `stinger-dashboard/dashboard.apk` (= `app/out/dashboard.apk`)
-- 버전: versionCode 24, versionName 3.3, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
-- SHA-256: `34F5340A41A5124BEE37E4E09B3B96DC28C03BF9C32BAA2DABF2BCECB8F40792`
+- 버전: versionCode 25, versionName 3.4, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
+- SHA-256: `EAE3B2BC9A9506551B8BDB63347DFB626C2625424691BDDE6388CF5CF8E16E7B`
 - 빌드마다 SHA-256이 달라진다(두 빌드를 풀어 비교: `classes.dex`·`MANIFEST.MF`·`.SF`·`.RSA` 바이트는 같고 zip 항목 시각만 다름). 해시는 최종 파일 기준으로 적는다.
-- `E:\dashboard.apk`(SD카드)에 v3.3을 넣었다(이전 v3.2 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.2-E-backup.apk`로 백업). `E:\stinger_log.sh`도 v3.3 스크립트로 바꿨다(이전 파일은 임시 `stinger_log-v3.2-E-backup.sh`). GitHub `main`·`double-obd`에 v3.3을 올렸다.
+- `E:\dashboard.apk`(SD카드)에 v3.4를 넣었다(이전 v3.3 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.3-E-backup.apk`로 백업). `E:\stinger_log.sh`는 v3.3 그대로다. GitHub `main`·`double-obd`에 v3.4를 올렸다.
 - `pctest.ps1`은 블루투스·USB 가짜 클래스가 없어 컴파일되지 않는다. `build.ps1`은 CoreTest와 APK 빌드만 한다.
 
 ---
@@ -665,6 +678,7 @@ v2.9에 대한 지적 5건을 코드와 실차 로그로 다시 확인했고 모
 - TPMS는 정차 중/연결 직후 22C00B가 네 바퀴 00 00 00 02를 주고, 이동 중에만 실제 값을 준다. v3.2는 마지막 실제 값을 최근 10분간 유지하고, 값이 없을 때 화면에 `연결 중`을 표시한다. 연료 잔량은 1분 폴링+중앙값/0.5L 제한으로 거른다.
 - `015C` 0x00, `013C` 0x018E, `0174` 1바이트 응답은 값 없음으로 표시한다. `0178` 배기가스 온도는 110~207°C(로그 3표본)로 정상 표시된다.
 - v3.3 원문 스니핑은 엿듣기(ATMA)에서 수신 필터를 풀어 전체 11비트 CAN을 받고, 그중 0x316·0x329·0x492를 값으로 쓴다. `obd raw`는 최대 12000줄/연결이며, 이 진단 옵션(`sniffraw`, 기본 켜짐)은 화면 설정이 아니라 저장 파일에만 있다.
+- v3.4(B안): 시동 ON 중 OBD 연결이 없는 상태가 60초 이어지면 종료한다. 연결되면 리셋, 끊기면 다시 60초, 시동 OFF면 취소. 종료 시 로그·CSV·상태를 flush한 뒤 서비스/액티비티를 닫고 프로세스를 끝낸다(`DashService`는 `START_NOT_STICKY`).
 - 다음 주행 로그에서 확인할 것: 22ED27 원문과 CSV의 전류(음수 포함)·온도, 정차→주행 시 TPMS 표시 유지, 뒤 왼쪽/뒤 오른쪽 순서, **ATMA ALL에서 `0x316` 원문과 RPM이 OBD 010C/타코와 일치하는지·0x329/0x492 값**, 버퍼 넘침 시 7E8 전환, 하루 파일(`drive_날짜.csv`·`sig_날짜.csv`) 이어 쓰기와 헤더 변경 `_2` 전환, `obd probe 22ECD0`.
 - DPF 차압은 음수를 0으로 보정했다. 영점이 실제와 다를 수 있어 엔진 OFF·시동 ON 상태 기준 재보정이 필요하다.
 - DPF 재생 표시는 `22E0F1` DPF 온도 550°C 이상이라는 추정이다(v1.6에서 DPF 요청을 1초 우선 폴링, 마지노선 2초). 실제 재생 플래그 PID가 확인되면 바꾼다.

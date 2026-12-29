@@ -2194,6 +2194,41 @@ public class CoreTest {
         near("v33 can oil fallback", 72.5, bm.shown("oil"), 1e-9);
     }
 
+    static void v34() {
+        // v3.4(B안): 시동 ON + OBD 미연결이 60초 이어지면 종료. 연결되면 리셋, 끊기면 다시 60초.
+        ExitWatch w = new ExitWatch();
+        is("v34 no exit at 59s", false, w.due(IgnWatch.ON, false, 1000));
+        is("v34 59.999s no exit", false, w.due(IgnWatch.ON, false, 60999));
+        is("v34 exit at 60s +", true, w.due(IgnWatch.ON, false, 61000));
+        is("v34 connected resets", false, w.due(IgnWatch.ON, true, 70000));
+        is("v34 disconnect starts new wait", false, w.due(IgnWatch.ON, false, 80000));
+        is("v34 59.9s after disconnect", false, w.due(IgnWatch.ON, false, 139999));
+        is("v34 60s after disconnect", true, w.due(IgnWatch.ON, false, 140000));
+
+        ExitWatch w2 = new ExitWatch();
+        is("v34 w2 first missing", false, w2.due(IgnWatch.ON, false, 0));
+        is("v34 reconnect at 59s", false, w2.due(IgnWatch.ON, true, 59000));
+        is("v34 drop after reconnect", false, w2.due(IgnWatch.ON, false, 60000));
+        is("v34 59.9s after drop", false, w2.due(IgnWatch.ON, false, 119999));
+        is("v34 60s after drop", true, w2.due(IgnWatch.ON, false, 120000));
+
+        ExitWatch w3 = new ExitWatch();
+        w3.due(IgnWatch.ON, false, 1000);
+        is("v34 ignition off cancels", false, w3.due(IgnWatch.OFF, false, 61000));
+        is("v34 ignition on new wait", false, w3.due(IgnWatch.ON, false, 62000));
+        is("v34 ignition on 59.9s", false, w3.due(IgnWatch.ON, false, 121999));
+        is("v34 ignition on 60s", true, w3.due(IgnWatch.ON, false, 122000));
+
+        ExitWatch w4 = new ExitWatch();
+        is("v34 unknown no exit", false, w4.due(IgnWatch.UNKNOWN, false, 1000));
+        is("v34 unknown later no exit", false, w4.due(IgnWatch.UNKNOWN, false, 100000));
+
+        ExitWatch w5 = new ExitWatch();
+        is("v34 connected long no exit", false, w5.due(IgnWatch.ON, true, 1000000));
+        is("v34 connected then drop", false, w5.due(IgnWatch.ON, false, 1100000));
+        is("v34 connected then drop 60s", true, w5.due(IgnWatch.ON, false, 1160000));
+    }
+
     public static void main(String[] a) throws Exception {
         drive();
         formulas();
@@ -2214,6 +2249,7 @@ public class CoreTest {
         stage1();
         v32();
         v33();
+        v34();
         sniff();
         auto();
         tone();

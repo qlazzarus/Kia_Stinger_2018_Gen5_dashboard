@@ -1,7 +1,7 @@
 # 실차 로그 검증 결과 (2026-12-28)
 
 대상: 2018 Kia Stinger 2.2 디젤, LGE `koecn` 5세대 내비 (Android 4.2.2)
-앱: v3.3 (versionCode 24) · 블루투스 Vgate iCar Pro 2S / USB OBDLink EX (1·2장 실차 데이터는 v2.0 로그 기준)
+앱: v3.4 (versionCode 25) · 블루투스 Vgate iCar Pro 2S / USB OBDLink EX (1·2장 실차 데이터는 v2.0 로그 기준)
 
 > 차량 주행 로그 원본(CSV, `sig_*.csv`, `hook.log`, `usb_grant.log`)은 저장소에 포함하지 않습니다.
 > 아래는 로그에서 확인한 사실과 남은 과제만 정리한 것입니다.
@@ -120,6 +120,13 @@
 - CSV: 하루 한 파일 `drive_yyyyMMdd.csv`·`sig_yyyyMMdd.csv` 이어 쓰기, 헤더 변경 시 `_2`, 신호 8MB 시 `_2`. `stinger_log.sh`·`Recorder.sdCheck`는 모든 파일 확인.
 - CoreTest **1110 checks, 0 failed**, 로그 재생 **248 checks, 0 failed**(19개 로그).
 - **실차 미검증**: `ATCM000`/`ATCRA`(인자 없음)/`ATAR` 수용, ATMA ALL에서 0x316 원문과 RPM 일치, 버퍼 넘침 시 7E8 전환, 0x329/0x492 값, 하루 CSV 실제 이어 쓰기.
+
+## 3-11. v3.4 반영 (2026-12-29, 시동 중 OBD 미연결 60초 자동 종료)
+
+- B안: 시동 ON(`0x8610` b2 0x02) 중 `obd.status()`가 `연결됨…`(엿듣기 포함)이 아닌 상태가 60초 연속이면 종료. 연결되면 리셋, 끊기면 다시 60초, 시동 OFF/UNKNOWN이면 취소.
+- 종료 시 로그 `obd 종료: 시동 중 OBD 연결 없음 60초` → Recorder.flush·DriveLog.save·Store.save 동기 대기 → DashService 중지(플로팅 창 제거) → MainActivity.finish() → 프로세스 종료. `DashService`는 `START_NOT_STICKY`.
+- CoreTest **1131 checks, 0 failed**, 로그 재생 **248 checks, 0 failed**.
+- **실차 미검증**: 시동 ON 후 60초 무연결 종료, 주행 중 연결 해제 60초 종료, 재연결 리셋, 종료 뒤 서비스·창·프로세스 잔존 여부, 다음 부팅 재실행.
 
 ## 3-8. 아래는 v2.0 로그에서 남은 문제 (참고)
 

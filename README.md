@@ -68,7 +68,7 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 - 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/ADB.md`](docs/ADB.md).
 
 ### 3. 대시보드 앱 (apps/)
-- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v3.3(versionCode 24) 릴리스 APK 포함.
+- Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v3.4(versionCode 25) 릴리스 APK 포함.
 - 블루투스 ELM327(classic SPP)과 USB OBDLink EX(FTDI, Android 4.2.2 사용자 공간 USB-시리얼 드라이버)를 직접 읽습니다.
   - USB 권한 창이 없는 이 내비에서 루트 부팅 훅의 `UsbGrant`가 LGE `IUsbManager.getDeviceList(Bundle)`로 권한을 부여합니다.
 - 표시 값 51개: RPM·속도·기어/락업·부스트(`010B` MAP − `0133` 대기압)·MAF(`0110`)·냉각수·미션오일·엔진 오일·소모량/연비(시동 후 연비·계기판 평균 연비 분리)·DPF 잔량/온도/차압/재생 판정·TPMS 4바퀴·배터리·외기온·드라이브 모드·엔진 표준 PID 10개 등.
@@ -80,6 +80,7 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 - v3.1: 코어 감사 수정(폴링 slow 기아·NRC 오탐, ELM/ATMA, Sniffer, Model, State/UI) — CoreTest 1002 checks.
 - v3.2: 22ED27 b32~b37 배터리(전압·전류·온도), 22C00B TPMS ×0.2·뒤 두 바퀴 순서·정차 중 마지막 값 유지, 015C/013C/0174 값 없음, `obd raw`·7A8/7CE 엿보기·22ECD0 probe, 저장 형식 7 — CoreTest 1076 checks, 로그 재생 224 checks.
 - v3.3: ATMA ALL 전체 CAN 엿듣기와 0x316 RPM·0x329 냉각수·0x492 부스트/오일 대체, OBD 연결 중 어댑터 필요 오탐 제거, `수신 N/51 · 확인 M/51`, 하루 한 파일 CSV 이어쓰기(헤더 변경 시 `_2`) — CoreTest 1110 checks, 로그 재생 248 checks.
+- v3.4: 시동 중 Bluetooth/USB OBD 미연결이 60초 연속이면 앱 종료(연결 리셋, 끊김 60초, 시동 OFF 취소), `DashService` `START_NOT_STICKY` — CoreTest 1131 checks, 로그 재생 248 checks.
 - 자세한 기능·요청 타임테이블·빌드/설치·실차 검증·화면 상태는 [`apps/README.md`](apps/README.md), [`apps/docs/CHANGELOG.md`](apps/docs/CHANGELOG.md) 6절, [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md).
 
 ### 4. 현재 검증 상태
@@ -99,6 +100,7 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 - 앱 v3.1: 코어 감사 수정 — CoreTest 1002 checks, 로그 재생 103 checks
 - 앱 v3.2: 22ED27 배터리 블록(전압·전류·온도)·TPMS 순서/×0.2/정차 중 마지막 값·015C/013C/0174 값 없음·`obd raw`/7A8·7CE 엿보기/22ECD0 probe — CoreTest 1076 checks, 로그 재생 224 checks; 22C00B 실제 값 원문·7A8/7CE 엿보기는 다음 주행에서 확인
 - 앱 v3.3: ATMA ALL 전체 CAN·0x316 RPM/0x329 냉각수/0x492 부스트·오일, 오탐 제거, `수신/확인` 카운터, 하루 CSV 이어쓰기 — CoreTest 1110 checks, 로그 재생 248 checks; ATMA ALL·0x316 실차 원문은 다음 주행에서 확인
+- 앱 v3.4: 시동 중 OBD 미연결 60초 자동 종료(B안), 종료 시 저장·서비스/액티비티/프로세스 종료 — CoreTest 1131 checks, 로그 재생 248 checks; 실차 동작 확인 필요
 - 상세 수치: [`VALIDATION.json`](VALIDATION.json), [`rom/build/MANIFEST_V1.json`](rom/build/MANIFEST_V1.json)
 
 ## 호환성

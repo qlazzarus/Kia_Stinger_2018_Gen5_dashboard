@@ -30,7 +30,8 @@ public final class DashService extends Service {
     };
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
-        return START_STICKY;
+        // v3.4: OBD 미연결 종료 뒤 시스템이 서비스를 다시 띄우지 않게 한다.
+        return START_NOT_STICKY;
     }
 
     @Override public void onDestroy() {

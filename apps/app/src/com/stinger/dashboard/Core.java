@@ -15,6 +15,7 @@ import android.util.SparseIntArray;
 
 import com.stinger.dashboard.core.Cfg;
 import com.stinger.dashboard.core.Elm;
+import com.stinger.dashboard.core.ExitWatch;
 import com.stinger.dashboard.core.IgnWatch;
 import com.stinger.dashboard.core.Item;
 import com.stinger.dashboard.core.Items;
@@ -31,6 +32,8 @@ import java.util.Set;
 /** 앱 전체에 하나. 신호를 받아 계산하고 저장하는 일을 모두 주 스레드에서 이어 준다. */
 final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
     private static final long TICK_MS = 250, ENGINE_WAIT_MS = 15000;
+    /** 시동 중 OBD 연결이 없을 때 앱을 끄라고 MainActivity에 알리는 앱 내부 방송. */
+    static final String ACTION_EXIT = "com.stinger.dashboard.action.EXIT";
     private static Core one;
 
     final Model model = new Model();
@@ -39,12 +42,16 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
     final DriveLog drive;
     final CanLink link;
     final ObdLink obd;
+    private final Context app;
+    private final Handler io;
     private final Store store;
     private final SparseIntArray canOf = new SparseIntArray();
     private final SparseArray<long[]> seen = new SparseArray<long[]>();
     private long monthAt = -1, engineAt = -1;
     private boolean engineSignal;
     private final IgnWatch ign = new IgnWatch();
+    private final ExitWatch exitWatch = new ExitWatch();
+    private boolean exiting;
 
     static Core get(Context c) {
         if (one == null) one = new Core(c.getApplicationContext());
@@ -52,9 +59,10 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
     }
 
     private Core(Context c) {
+        app = c.getApplicationContext();
         HandlerThread t = new HandlerThread("io", Process.THREAD_PRIORITY_BACKGROUND);
         t.start();
-        Handler io = new Handler(t.getLooper());
+        io = new Handler(t.getLooper());
         rec = new Recorder(c, io, main);
         quietCrash();
         store = new Store(c.getFilesDir(), io, main, this);
@@ -101,17 +109,53 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
                 model.month = y < 2026 || y > 2050 ? 0 : y * 12 + c.get(Calendar.MONTH);
             }
             model.tick(now);
+            int ig = ignState();
             // 자동 화면은 시동을 켤 때마다 꺼진 상태로 시작한다
-            if (ign.started(ignState(), now)) model.s.autoShow = false;
-            obd.sync(model.s.obdMac, model.s.obdUsb, ignition(), wantObd(), model.s.sniffRaw);
+            if (ign.started(ig, now)) model.s.autoShow = false;
+            obd.sync(model.s.obdMac, model.s.obdUsb, ig == IgnWatch.ON, wantObd(), model.s.sniffRaw);
             if (model.engine() != 1) engineAt = -1;
             else if (engineAt < 0) engineAt = now;
             rec.events(model.events);
             rec.tick(now);
             drive.tick(now);
             if (model.save) saveNow();
+            // v3.4(B안): 시동 중 OBD(Bluetooth/USB) 미연결이 60초 이어지면 앱을 끈다.
+            if (!exiting && exitWatch.due(ig, obd.status().startsWith("연결됨"), now)) exitNoObd(now);
         }
     };
+
+    /** 시동 중 OBD 연결이 없는 상태가 60초 이어졌을 때. 로그·상태를 끝까지 저장한 뒤 앱과 서비스를 닫는다. */
+    private void exitNoObd(long now) {
+        if (exiting) return;
+        exiting = true;
+        rec.line(now, "obd 종료: 시동 중 OBD 연결 없음 60초");
+        rec.flush();
+        drive.save();
+        saveNow();
+        waitIo(1500);
+        app.stopService(new Intent(app, DashService.class));
+        app.sendBroadcast(new Intent(ACTION_EXIT).setPackage(app.getPackageName()));
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                Process.killProcess(Process.myPid());
+            }
+        }, 800);
+    }
+
+    /** io 스레드에 이미 넣은 저장 작업(기록·상태)이 끝날 때까지 잠깐 기다린다. */
+    private void waitIo(long ms) {
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        io.post(new Runnable() {
+            @Override public void run() {
+                done.countDown();
+            }
+        });
+        try {
+            done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 
     void saveNow() {
         model.save = false;
@@ -122,6 +166,7 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
         model.rebooted();
         model.s.autoShow = false;
         drive.cut();
+        exitWatch.reset();
     }
 
     /** 부팅 방송을 받거나 대시보드를 열면 저장 파일이 더 새로운지 본다. */
@@ -179,11 +224,6 @@ final class Core implements CanLink.Sink, ObdLink.Sink, Store.Newer {
 
     @Override public void onObdLine(String s) {
         rec.line(SystemClock.elapsedRealtime(), s);
-    }
-
-    /** 이번 시동에서 시동이 켜져 있는지. 0x8610 b2의 0x02 비트다. 상태 신호가 없으면 연결하지 않는다. */
-    private boolean ignition() {
-        return ignState() == IgnWatch.ON;
     }
 
     private int ignState() {

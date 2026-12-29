@@ -89,6 +89,7 @@ if [ -f $SD/stinger_log.sh ]; then /system/bin/sh $SD/stinger_log.sh & fi
 - 2026-12-29 v3.1 (versionCode 22): 코드 감사 수정. 폴링 slow 기아·NRC 오탐, ELM 드레인/ATMA 중지, 스니퍼 헤더·빈 응답, 재생 stale·연료 보정, AutoShow/IgnWatch/State 경계를 고쳤습니다. 저장 형식 6 그대로. 자세한 내용은 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md) 0p절.
 - 2026-12-29 v3.2 (versionCode 23): 22ED27 b32~b37 배터리 블록(전류/전압/온도), 22C00B TPMS ×0.2와 뒤 두 바퀴 순서, 정차 중 빈 TPMS 응답에서 마지막 값 유지, 015C/013C/0174 무효값 숨김, `obd raw`·7A8/7CE 엿보기·22ECD0 probe 추가. 저장 형식 7. 자세한 내용은 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md) 0q절.
 - 2026-12-29 v3.3 (versionCode 24): 엿듣기 수신 필터를 풀어 전체 CAN(ATMA ALL)을 받고 0x316 RPM·0x329 냉각수·0x492 부스트/오일을 CAN 대체 출처로 연결, `obd raw` 12000줄, OBD 연결 중 "어댑터 필요" 오탐 제거, `수신 N/51 · 확인 M/51` 문구, 하루 한 파일 CSV 이어쓰기(`drive_한날짜.csv`·`sig_한날짜.csv`, 헤더 변경/8MB 시 `_2`). 자세한 내용은 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md) 0r절.
+- 2026-12-29 v3.4 (versionCode 25): 시동이 켜져 있는 동안 Bluetooth/USB OBD가 연결되지 않은 상태가 60초 이어지면 앱을 종료합니다(연결되면 리셋, 끊기면 다시 60초, 시동 OFF면 취소). 종료 전 기록·상태 저장, 플로팅 DPF 창·서비스·액티비티 종료. 자세한 내용은 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md) 0s절.
 - 자세한 파일별 변경과 OBD 요청표는 [`../docs/CHANGELOG.md`](../docs/CHANGELOG.md)에 전부 적었습니다.
 - `LOG_COPY`는 그대로입니다. `stinger_hook.sh`, `stinger_log.sh`는 v1.5에서 바뀌었습니다(최신 파일로 교체 필요).
 
