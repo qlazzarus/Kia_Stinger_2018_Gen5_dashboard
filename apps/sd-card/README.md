@@ -92,6 +92,8 @@ if [ -f $SD/stinger_log.sh ]; then /system/bin/sh $SD/stinger_log.sh & fi
 - 2026-12-29 v3.4 (versionCode 25): 시동이 켜져 있는 동안 Bluetooth/USB OBD가 연결되지 않은 상태가 60초 이어지면 앱을 종료합니다(연결되면 리셋, 끊기면 다시 60초, 시동 OFF면 취소). 종료 전 기록·상태 저장, 플로팅 DPF 창·서비스·액티비티 종료. 자세한 내용은 [`../README.md`](../docs/CHANGELOG.md) 0s절.
 - 2026-12-29 부팅 훅 수정(APK 변경 없음): 부팅 8초 뒤 두 번째 host 확인 때 USB가 이미 `usb_host`/`iap2,ncm`/adbd 정지 상태이고 `/data/ATSON`·`/data/system/usb_mode.dat`가 없으면 `setusbmode host`를 다시 부르지 않습니다. 재전환 순간 꽂혀 있던 아이폰의 CarPlay USB 연결이 끊기는 문제를 막습니다. `stinger_hook.sh`를 새 파일로 교체해야 합니다. 자세한 내용은 [`../README.md`](../docs/CHANGELOG.md) 0t절.
 - 2026-12-29 부팅 훅 수정 2(APK 변경 없음): 위 수정이 첫 번째 host 확인까지 생략해 USB 포트 전원/인식이 꺼지던 문제를 고쳤습니다. 첫 번째 `ensure_host`는 `setusbmode host`를 반드시 실행하고, 8초 뒤 두 번째 확인만 이미 정상이면 건너뜁니다. `stinger_hook.sh`를 새 파일로 교체해야 합니다. 자세한 내용은 [`../README.md`](../docs/CHANGELOG.md) 0u절.
+- 2026-12-29 ADB 직결 진단 및 MICOM 표기 정정: 내비 MICOM UART에서 0x88xx 없음, TMU_ASK_CAN_DATA(0x0723)·ASK_CAN_DATA(0x8222) 무응답, IVI 서비스에 엔진 OBD 경로 없음. 실차 MICOM은 02.04.21이며 MICO 버전 바이트 `02 04 15`의 `0x15`=21(10진)이라 기존 “02.04.15” 표기는 오류(게이트 분석 자체는 실차 02.04.21 기준 유효). 자세한 내용은 [`../README.md`](../docs/CHANGELOG.md) 0v절.
+- 2026-12-29 부팅 훅 최종 정리(APK 변경 없음): ADB_ON 기능·test 훅·root 프로브·USB OBD helper 제거. 정상 부팅에서는 USB를 전혀 건드리지 않고(host already ok), 이전 ADB_ON 잔여 상태만 부팅 초기에 1회 정리합니다. `stinger_log.sh`와 대시보드 앱 설치·실행은 유지합니다. SD에서 `ADB_ON`을 삭제하고 `stinger_hook.sh`를 최종 훅(SHA-256 `68A610CE…`)으로 교체했습니다. 자세한 내용은 [`../README.md`](../docs/CHANGELOG.md) 0w절.
 - 자세한 파일별 변경과 OBD 요청표는 [`../README.md`](../docs/CHANGELOG.md)에 전부 적었습니다.
 - `LOG_COPY`는 그대로입니다. `stinger_hook.sh`, `stinger_log.sh`는 v1.5에서 바뀌었습니다(최신 파일로 교체 필요).
 

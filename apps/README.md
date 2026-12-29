@@ -68,7 +68,8 @@ SD 부팅 훅(`stinger_hook.sh`)은 ROM 영역인 [`../rom/build/stinger_hook_v2
 - 자동 화면(v2.4~v3.0): `신호 확인 → 연결`에서 켜고 **10초 안에 다른 페이지로 이동하거나 10초가 지나면** **주행 → DPF → 에코 → 타이어**를 5초마다 순환합니다.
   순환 중 사용자가 페이지를 고르면 즉시 그 페이지로 가고 자동 화면이 꺼집니다. 다른 페이지에서의 10초 유휴 시작은 없고, 시동을 켤 때마다 꺼진 상태로 시작합니다(v2.6). 화면 갱신은 4fps(0.25초)이며 막대는 실제 경과 시간으로 부드럽게 움직입니다.
 - 시동 중 OBD(Bluetooth/USB)가 연결되지 않은 상태가 **60초 연속**이면 앱을 종료합니다(v3.4, 연결되면 리셋·끊기면 다시 60초·시동 OFF면 취소, `DashService`는 `START_NOT_STICKY`).
-- 부팅 훅 CarPlay 수정(APK 변경 없음): 첫 번째 host 확인은 항상 `setusbmode host`를 실행해 USB host 전원/역할을 켜고, 부팅 8초 뒤 두 번째 확인만 USB가 이미 `usb_host`/`iap2,ncm`/adbd 정지이고 `/data/ATSON`·`/data/system/usb_mode.dat`가 없으면 다시 전환하지 않습니다. 재전환 순간 꽂혀 있던 아이폰의 CarPlay 연결이 끊기던 문제를 막고, 첫 전환을 생략해 USB가 꺼지던 0t 회귀도 막습니다. `sd-card/stinger_hook.sh`(`rom/build/stinger_hook_v2.sh`)를 새 파일로 교체해야 합니다.
+- 부팅 훅 최종 정리(2026-12-29, APK 변경 없음): ADB_ON 기능·test 훅·root 프로브·USB OBD helper 제거. 정상 부팅에서는 USB를 전혀 건드리지 않고(`host already ok`), 이전 ADB_ON 잔여 상태만 부팅 초기에 1회 정리합니다. `stinger_log.sh`와 대시보드 앱 설치·실행은 유지합니다. SD에서 `ADB_ON`을 삭제하고 `stinger_hook.sh`를 최종 훅(SHA-256 `68A610CE…`)으로 교체했습니다. 상세는 `docs/CHANGELOG.md` 0w절
+- ADB 직결 진단(2026-12-29, APK 변경 없음): MICOM UART에서 `0x88xx` 0건, `TMU_ASK_CAN_DATA(0x0723)`·`ASK_CAN_DATA(0x8222)` 응답 없음, IVI 서비스에 엔진 OBD 경로 없음. 실차 MICOM은 02.04.21이며 MICO 버전 바이트 `02 04 15`의 `0x15`=21(10진)이라 기존 “02.04.15” 표기는 오류(게이트 분석 자체는 실차 02.04.21 기준 유효). 상세는 `docs/CHANGELOG.md` 0v절
 - 주행 기록 CSV(2초마다, 시동 끄면 저장)는 **하루 한 파일** `drive_yyyyMMdd.csv`에 이어 쓰고(항목이 바뀐 업데이트면 `_2` 새 헤더), 신호 원본 로그도 하루 한 파일 `sig_yyyyMMdd.csv`(8MB 초과 시 `_2`). SD카드 자동 로그 복사(`sd-card/`)
 - 2단계 플로팅 진입점: 대시보드가 앞에 없을 때 DPF 값이 없으면 스팅어 엠블럼 아이콘, 값이 들어오면 DPF 미니 창
 - USB 권한 도우미 `UsbGrant`(루트 부팅 훅이 실행) — 이 내비에 USB 권한 창이 없어 LGE `IUsbManager.getDeviceList(Bundle)`로
@@ -157,7 +158,8 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 - **시동 중 OBD 미연결 60초 자동 종료(B안)**: `ExitWatch`가 시동 ON + `연결됨…`(엿듣기 포함)이 아닌 상태를 60초 세면 종료. 연결되면 리셋, 끊기면 다시 60초, 시동 OFF/UNKNOWN이면 취소. 설정 화면 예외 없음.
 - 종료: 로그·CSV·상태를 io 스레드에서 동기 flush한 뒤 `obd 종료: 시동 중 OBD 연결 없음 60초` 기록 → `stopService(DashService)` → `ACTION_EXIT` 방송으로 `MainActivity.finish()` → 0.8초 뒤 프로세스 종료. `DashService.onStartCommand`는 `START_NOT_STICKY`.
 - 검증: CoreTest **1131 checks, 0 failed**, 로그 재생 **248 checks, 0 failed**. 버전 versionCode 25 / versionName 3.4. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0s절
-- **부팅 훅 CarPlay 수정(2026-12-29, APK 변경 없음)**: 첫 번째 `ensure_host`는 `setusbmode host`를 반드시 실행하고, 8초 뒤 두 번째 확인만 `host_ok()`(이미 `usb_host`/`iap2,ncm`/adbd 정지·`/data/ATSON` 없음·`usb_mode.dat` 없음)면 건너뜁니다. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0t·0u절
+- **부팅 훅 최종 정리(2026-12-29, APK 변경 없음)**: ADB_ON·test 훅·root 프로브·USB OBD helper 제거. 정상 부팅은 USB를 건드리지 않고(`host already ok`), 이전 ADB_ON 잔여 상태만 1회 정리합니다. `stinger_log.sh`와 앱 설치·실행은 유지. SD `ADB_ON` 삭제, 최종 훅 SHA-256 `68A610CE…`. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0w절
+- **ADB 직결 진단(2026-12-29)**: MICOM UART `0x88xx` 0건, `0x0723`/`0x8222` 응답 없음, IVI 서비스에 엔진 OBD API 없음. MICOM 02.04.21 표기 정정(`0x15`=21) 및 게이트 분석 유효 확인. 상세는 0v절
 
 ## v3.3 변경 요약
 

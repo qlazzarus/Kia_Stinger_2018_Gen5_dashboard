@@ -128,6 +128,16 @@
 - CoreTest **1131 checks, 0 failed**, 로그 재생 **248 checks, 0 failed**.
 - **실차 미검증**: 시동 ON 후 60초 무연결 종료, 주행 중 연결 해제 60초 종료, 재연결 리셋, 종료 뒤 서비스·창·프로세스 잔존 여부, 다음 부팅 재실행.
 
+## 3-12. 2026-12-29 ADB 직결 진단·부팅 훅 최종 정리
+
+- ADB 직결(구 `ADB_ON` 훅, 셸 `uid=2000`, root는 SD 훅의 1회성 루트 프로브로만 확보):
+  - `micomd` UART 수신 ID는 `0x8610`, `0x86f1`, `0x8334`, `0x8172`, `0x8181`, `0x821e`, `0x821f`, `0x8257`, `0x8350`, `0x84ee`뿐이고 `0x88xx`는 0건(엔진 공회전 약 790 rpm 상태 포함). `/dev/can*` 없음.
+  - `TMU_ASK_CAN_DATA(0x0723)`을 5개 ID 및 게이트 20개 CAN ID 전체에 전송(엔진 ON) — UART TX `ServicePort -> \x0723 [...]` 확인, 응답 0건. `ASK_CAN_DATA(0x8222)`도 5개 ID 전송, 응답 없음.
+  - `ExtDiagCanNode.doDiagnosis` 스텁, `DiagnosisService`의 `sendMsgToCarinfo`는 `mMicom.send` 래퍼, `ATCmdService` CAN getter는 캐시 정수. 엔진 OBD 조회 API 없음.
+  - MICOM 버전 표기 정정: `misc.version.micom=02.04.21`; MICO 버전 바이트 `02 04 15`의 `0x15`=21(10진) → 02.04.21. `/ivibackup/recovery/upgrade.log`에도 `01.04.174 → 02.04.21 [OK] Newer version`, 이후 `Same version` 기록. NaU/V1 `upgrade.lgk`의 5ck MICO는 실제 02.04.21이며 `MICOM_GATE_REPORT.md`의 게이트 분석(40 hit=20 ID)은 실차 02.04.21 기준 유효.
+- 부팅 훅 최종 정리: ADB_ON·test 훅·root 프로브·USB OBD helper 제거. 정상 부팅은 USB를 건드리지 않고(`host already ok`), 이전 ADB_ON 잔여 상태만 부팅 초기에 1회 정리(`host restore`). `stinger_log.sh`와 앱 설치·실행은 유지. SD `ADB_ON` 삭제, 최종 훅 SHA-256 `68A610CE167F71CE46CF88DCC0A7C81142F166B2D44AFC3AECFB4BF998A70E64`.
+- **실차 미검증**: 최종 훅 정상 부팅에서 CarPlay 유지·Bluetooth OBD 자동 연결·대시보드 자동 실행, 정리 부팅 후 host/CarPlay 복원. P-CAN 실제 브로드캐스트는 하드웨어 스니퍼로 별도 확인 필요.
+
 ## 3-8. 아래는 v2.0 로그에서 남은 문제 (참고)
 
 

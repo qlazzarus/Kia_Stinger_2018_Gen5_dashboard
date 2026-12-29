@@ -421,7 +421,7 @@ B안으로 확정한 기능이다. 시동이 켜져 있는 동안 OBD(Bluetooth/
 - **버전**: versionCode 25 / versionName 3.4. APK SHA-256 `EAE3B2BC9A9506551B8BDB63347DFB626C2625424691BDDE6388CF5CF8E16E7B`. 로컬 `dashboard.apk`과 `E:\dashboard.apk`에 넣었다(이전 v3.3 E: 파일은 임시 `dashboard-v3.3-E-backup.apk`). GitHub `main`·`double-obd`에 v3.4를 올렸다.
 - **실차 확인 필요**: 시동 ON 후 60초 무연결 종료, 주행 중 연결 해제 60초 종료, 재연결 리셋, 종료 뒤 액티비티·플로팅 창·서비스·프로세스가 남지 않는지, 다음 부팅에서 다시 실행되는지.
 
-> 2026-12-29 추가: 부팅 훅의 불필요한 두 번째 `setusbmode host`가 CarPlay USB 연결을 끊는 문제를 수정하고(0t절), 첫 번째 host 전환은 항상 실행하도록 복원했다(0u절). APK는 v3.4 그대로다.
+> 2026-12-29 추가: 부팅 훅의 불필요한 두 번째 `setusbmode host`가 CarPlay USB 연결을 끊는 문제를 수정하고(0t절), 첫 번째 host 전환은 항상 실행하도록 복원했다(0u절). 이후 ADB 직결 진단(0v절)과 최종 훅 정리(0w절)로 이어졌다. APK는 v3.4 그대로다.
 
 ## 0t. 부팅 훅 CarPlay USB 재전환 수정 (2026-12-29, APK 변경 없음)
 
@@ -439,6 +439,28 @@ B안으로 확정한 기능이다. 시동이 켜져 있는 동안 OBD(Bluetooth/
 - **수정(`stinger-dashboard/sd-card/stinger_hook.sh`, `build/stinger_hook_v2.sh`, `E:\stinger_hook.sh`)**: 첫 번째 확인은 `ensure_host()`로 항상 `setusbmode host`까지 실행해 USB host 전원/역할을 켠다. 8초 뒤 두 번째 확인만 `ensure_host_if_needed()`로, 이미 `host_ok`면 `host already ok` 로그만 남기고 건너뛴다. 부팅당 실제 host 전환은 1회(이미 host여도 첫 번째는 강제)다.
 - **백업/버전**: 이전 0t 훅은 임시 `stinger_hook-v3.4.1-E-backup.sh`로 백업. 새 훅 SHA-256 `922202E3F0F3373FA4183B297F46B331A4A4B547F04EF7E9ED4BC4AB91CF3432`. APK 변경 없음(v3.4 `EAE3B2BC…` 그대로).
 - **실차 확인 필요**: 새 `hook.log`에 `host pass` 1회 + `host already ok` 1회(상태가 바뀐 경우만 `host pass` 추가), `sig_20261229.csv`의 `obd usb list`에 카플레이 동글/아이폰 ID가 인식되어 유지되는지, 카플레이·USB 전원 정상 여부.
+
+## 0v. ADB 직결 진단 결과와 MICOM 02.04.21 표기 정정 (2026-12-29, APK 변경 없음)
+
+SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(셸 `uid=2000(shell)`; `adb root`는 “restarting adbd as root”라고 하지만 실제 `/sbin/adbd`는 shell, `su` 없음; root는 SD 훅의 1회성 루트 프로브로만 확보).
+
+- **`micomd` UART 실시간**: MICOM→IVI 수신 ID는 `0x8610`(PERIODIC_AVN_STATUS, 0.5초), `0x86f1`, `0x8334`(RDS), `0x8172`, `0x8181`(watchdog 응답), `0x821e`, `0x821f`, `0x8257`, `0x8350`, `0x84ee`뿐이고 **`0x88xx`는 0건**이다(Bluetooth OBD `010C`로 엔진 공회전 약 790 rpm 확인 상태 포함). `/dev`에 `/dev/can*` 없음, `ttyTCC2`는 `micomd`가 점유하는 MICOM UART다.
+- **ASK 요청**: `com.lge.ivi.server.Micom`의 `SEND_RAW`(6)로 `TMU_ASK_CAN_DATA(0x0723)` + CAN ID 2바이트를 `0x316, 0x329, 0x492, 0x200, 0x549` 및 게이트 20개 CAN ID 전체(`0x450, 0x316, 0x329, 0x260, 0x492, 0x200, 0x18f, 0x490, 0x220, 0x383, 0x381, 0x111, 0x112, 0x113, 0x153, 0x394, 0x2b0, 0x420, 0x421, 0x387`)에 전송. `micomd`에 `ServicePort -> \x0723 [...]` 송신은 찍혔지만 **응답 0건** (UART RX는 `0x8181`, `0x8334`, `0x8610`, `0x86f1`뿐). `ASK_CAN_DATA(0x8222)`도 5개 ID에 전송했으나 응답 없음. `TmuAskCanData`는 `compose()`가 2바이트, `parse()`는 길이 3만 검사하므로 2바이트 전송이 맞는 형식이다.
+- **IVI 서비스**: `ExtDiagCanNode.doDiagnosis()`는 로그만 찍는 스텁, `DiagnosisService.sendMsgToCarinfo`류는 `mMicom.send(id, bytes)` 래퍼, `ATCmdService.getBCanSignal()/getCCanSignal()/getMmCanSignal()`은 캐시된 정수 반환. `TmuAskCanData`/`AskCanData`를 호출하는 순정 서비스는 없음. `com.lge.ivi.odex`에는 `TMU_EVENT_P_CAN_DATA_EMS11=0x8861`, `EMS12=0x8862`, `EMS19=0x8866` 등이 정의돼 있으나 MICOM이 보내지 않는다.
+- **루트 프로브**: `/ivibackup/upgradehistory`는 `CK.KOR.SOP.00.037.200116_20200303184008;` 뒤 `CK.KOR.SOP.00.061.250114_20250910220205;`·`_20260110204515`·`_20260726094015`·`_20261228113229`다. `/ivibackup/recovery/upgrade.log`(2.6MB)와 `/ivibackup/micom` 부재 확인. `/data`·`/ivibackup`·`/cache`·`/mnt`·`/ivilog`·`/ivivr*`·`/system`에서 찾은 micom 관련 파일은 `/system/bin/micomd`, `/system/vendor/bin/wrs_ss_micom_cmd`뿐이다.
+- **MICOM 버전 표기 정정**: 실차 `misc.version.micom`은 **02.04.21**이고, MICO 버전 바이트 `02 04 15`의 `0x15`는 10진수 21이다(`0xAE`=174 → `01.04.174`). 즉 “02.04.15”는 잘못 읽은 것이며, NaU/V1 `upgrade.lgk`의 5ck MICO는 실제 **02.04.21**이다. `upgrade.log`에도 세션 2가 `01.04.174 → 02.04.21 [OK] Newer version`, 이후 세션들은 `02.04.21` vs `02.04.21 [OK] Same version`으로 기록된다. `MICOM_GATE_REPORT.md`의 “02.04.15” 표기는 표기 오류지만, 게이트 20개/`bit2` setter 부재/패치 오프셋 분석은 실차 02.04.21 기준으로 유효하다(스캔 40 hit = 20 ID). 단, 실제 플래싱 전 UART 전체 체크섬·동일 버전 재플래시·벤치 복구 검증은 여전히 필요하다.
+- P-CAN은 배선도(M09-B 2/9번)로 내비에 연결돼 있으나, 엔진 ON 상태에서 `0x316` 등 P-CAN 브로드캐스트가 실제로 흐르는지는 하드웨어 CAN 스니퍼로 별도 확인이 필요하다.
+
+## 0w. 부팅 훅 최종 정리 (2026-12-29, APK 변경 없음)
+
+테스트용 훅을 모두 제거하고 **ADB_ON 기능 없는 최종 훅**으로 정리했다.
+
+- **정상 부팅에서는 USB를 건드리지 않는다**: `/data/ATSON`·`/data/system/usb_mode.dat` 없음, `sys.usb.mode=usb_host`, `persist.sys.usb.config=iap2,ncm`, `init.svc.adbd != running`이면 `setusbmode`/`setprop`/`stop adbd`를 실행하지 않고 `host already ok`만 로그에 남긴다(테스트2와 동일, CarPlay 재전환 없음).
+- **이전 `ADB_ON` 테스트 잔여 상태만 1회 정리**: 위 조건이 하나라도 어긋나면 `stop adbd` → `/data/ATSON`·`usb_mode.dat` 삭제 → `setprop persist.sys.usb.config iap2,ncm` → `sleep 2` → `setusbmode host`를 **부팅 초기에 1회** 실행하고 `host restore`를 기록한다. 이후 부팅은 no-op이다. 정리 부팅에서 카플레이가 바로 안 뜨면 한 번 더 재부팅한다.
+- **유지**: `stinger_log.sh` 실행, `dashboard.apk` 변경 시 설치·`MainActivity` 실행(`app_install_launch`).
+- **제거**: `ADB_ON` device 모드 분기, `usb_grant_loop`(USB OBD 권한 helper), test1/test2/root probe 코드. Bluetooth OBD 연결에는 영향이 없다. USB OBD를 다시 쓰려면 helper를 별도로 복원해야 한다.
+- **SD카드 정리**: `E:\ADB_ON` 삭제, `E:\stinger_hook.sh`를 최종 훅(SHA-256 `68A610CE167F71CE46CF88DCC0A7C81142F166B2D44AFC3AECFB4BF998A70E64`, 3,468 B)으로 교체. `dashboard.apk`(v3.4 `EAE3B2BC…`), `stinger_log.sh`, `LOG_COPY`, ROM/지도 파일은 유지. SD 정리 시각 2026-12-29.
+- **실차 확인 필요**: 정상 부팅에서 CarPlay 유지, Bluetooth OBD 자동 연결, 대시보드 자동 실행, 정리 부팅 후 host/CarPlay 복원.
 
 ## 1. 무엇을 바꿨나 (요약)
 
