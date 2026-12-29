@@ -1,5 +1,18 @@
 # Kia Stinger 2018 Gen5 Head Unit Project
 
+## ⚠️ Important: the navigation unit alone cannot provide engine/OBD data
+
+**On this 2018 Kia Stinger 2.2 diesel (LGE Gen5), the navigation unit alone receives only basic vehicle status messages: speed, ignition/engine state, DTE/odometer, gear lever, outside temperature and drive mode.**
+
+- **RPM, coolant, boost, engine oil, DPF (soot/temperature/differential pressure/regen), TPMS, battery voltage/current/SOC/SOH, MAF, rail pressure, injection timing, EGT, etc. are NOT available from the navigation unit.**
+- Those values require a **Bluetooth/USB OBD-II adapter (ELM327 etc.)**; the dashboard app also uses the OBD adapter as its primary source.
+- Direct ADB measurement: the MICOM→IVI UART carried **zero `0x88xx` engine CAN frames**, and the MICOM did **not respond** to IVI CAN-data requests `TMU_ASK_CAN_DATA (0x0723)` / `ASK_CAN_DATA (0x8222)`. See [`apps/docs/CHANGELOG.md`](apps/docs/CHANGELOG.md) section 0v.
+- The 20 `0x88xx` engine-CAN forwarders in the MICOM firmware are blocked by the `0xfedf2f9a` bit2 gate. Even if that gate is opened by a firmware patch, only **a subset** (RPM, coolant, boost, engine oil, FCO, ATF/gear, etc.) becomes available via the navigation unit; **DPF, TPMS, battery, MAF, rail pressure, EGT, etc. still require OBD-II UDS**.
+- If another model such as the G70 shows engine values on its navigation screen, that is a **platform/gateway firmware difference** (whether those signals are forwarded), not a hardware difference. The Stinger also has P-CAN wired to the head unit (M09-B pins 2/9) and the MICOM forwarders implemented, but the gate is closed in the current firmware.
+- The final SD boot hook does not touch USB on a normal boot, so **CarPlay** works, and OBD is used via a **Bluetooth adapter** (the USB OBD permission helper was removed from the final hook).
+
+---
+
 Personal project for a 2018 Kia Stinger (CK) Standard 5th-generation head unit
 (LGE `koecn`, Telechips TCC893X, Android 4.2.2 / API 17).
 
