@@ -1,7 +1,7 @@
 # 스팅어 대시보드 앱 변경 기록
 
 대상: `apps/app` (원래 로컬 작업 경로: `stinger-dashboard\app`)
-마지막 빌드: v3.4.1 (versionCode 26), 2026-12-30
+마지막 빌드: v3.4.2 (versionCode 27), 2026-12-30
 
 이 문서는 앱 작업 이력과 OBD 요청표·제약을 기록한 것이다(저장소에서는 `apps/docs/CHANGELOG.md`).
 SD카드로 주행 기록을 옮기는 방법은 [`../sd-card/README.md`](../sd-card/README.md), 실차 검증 요약은 [`VEHICLE_TEST.md`](VEHICLE_TEST.md)에 있다.
@@ -479,6 +479,16 @@ SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(
 - **버전**: versionCode 26 / versionName 3.4.1. APK SHA-256 `BE050F071EEC635C3BDF5056050FB5FD762CA91D61752931E6DE251B2415B9F2`. 로컬 `dashboard.apk`, `E:\dashboard.apk`에 넣었다(이전 E: v3.4 파일은 임시 `dashboard-v3.4-E-backup.apk`로 백업). 부팅 훅·로그 스크립트 변경 없음(최종 훅 SHA-256 `68A610CE…` 그대로).
 - **실차 확인 필요**: 22ED05 크랭크 토크 스케일·의미는 다른 현대/기아 정의 기반이므로 스팅어 주행 로그에서 0162 엔진 토크(%)·가속 페달과 대조 필요. 2201A0 d[4:6]이 주행 중(락업 전후)에도 010C와 같은지, 22ED29 황 증가 추세가 실제 DPF 재생·주행과 맞는지는 추가 주행 로그로 확인.
 
+## 0y. v3.4.2 변경 (versionCode 27, 2026-12-30 촉매 온도 22ED03 대체)
+
+- **배경**: 촉매 온도 `cat`의 표준 `013C`는 이 차에서 `41 3C 01 8E`(≈-0.2°C)만 고정으로 와 `Model.none`이 값 없음으로 본다. 한편 `22ED03` ECM 응답(64B)은 엿듣기에서도 몬스터게이지가 이미 반복 요청하고 있었다.
+- **매핑(`Items.cat`)**: `22ED03` d[37] (bix296, 센서1) × 4.7098 + 99 °C를 1차 대체, d[38] (bix304, 센서2) × 4.7098 + 99 °C를 2차 대체로 추가했다. `013C`가 유효하면 기존처럼 `013C`가 우선하고, 무효면 두 자리로 넘어간다. 값 범위는 1300°C까지 허용한다.
+- **로그 확인 [검증]**: `sig_20261229.csv`의 엿듣기 원문에서 `22ED03` 219건을 재조립했을 때 d37은 2/3/5/6(≈108.4/113.1/122.5/127.3°C), d38은 2/3/6/7/8(≈108.4~136.7°C)로 변했다. `sig_20261229_123013.csv`의 `obd raw`를 `Sniffer`→`Model`에 재생했을 때 `cat`이 **108°C**(d37=2)로 표시됐다. `22ED03`은 일반 능동 모드에서도 2분 주기로 이미 받으므로 양쪽 모두 새 요청 없이 표시된다.
+- **그대로 둔 것**: `egt`("배기가스 온도")는 표준 `0178`만 쓰며 여전히 sniff에서 빈칸이다. `oil`("엔진 오일")도 `22E001`·`22ED02`·`22ED07` 매핑/요청이 없어 sniff에서 빈칸이다(로그에도 해당 DID 0건).
+- **시험**: CoreTest **1159 checks, 0 failed**(v342 6개: 22ED03 d37 대체, 013C 무효 시 대체, 013C 유효 시 우선, d38 직접 계산, 두 출처 존재), 로그 재생 **437 checks, 0 failed**.
+- **버전**: versionCode 27 / versionName 3.4.2. APK SHA-256 `C053FAB3030F06F18C5A90F425E99A2E2C38A2E5D5D932AF50E0B594BD43DF80`. 로컬 `dashboard.apk`, `E:\dashboard.apk`에 넣었다(이전 E: v3.4.1 파일은 임시 `dashboard-v3.4.1-E-backup.apk`로 백업). 부팅 훅·로그 스크립트 변경 없음(최종 훅 SHA-256 `68A610CE…` 그대로).
+- **실차 확인 필요**: d37/d38이 각각 어느 촉매/배기 센서인지, 주행 중 온도가 실제 촉매 온도 범위와 맞는지는 추가 주행 로그로 확인.
+
 ## 1. 무엇을 바꿨나 (요약)
 
 ### 배경
@@ -564,7 +574,7 @@ SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(
 | `2201A0` | 7E1 | 3초(느림) | 미션오일 = b13 − 40 °C, 기어단수 = b21, 레버 = b20(P=11,R=10,N=9,D=8, 12·16→D), 락업 = (b22>>4)&1; RPM 대체 = BE16(b4..b5) × 0.25 (v3.4.1, 010C 다음·0x316 앞) |
 | `22ED94` | 7E0 | 60초 | DPF 포집량 = b7 × 0.38824 g (v1.9에서 60초) |
 | `22E0F1` | 7E0 | 빠름 | DPF 온도 = b32 × 4.70588 + 99 °C, DPF 차압 = max(0, b31 × 4.31373 − 100) hPa, 흡기온 = b20 × 0.784314 − 50 °C. v1.8부터 빠른 순환(약 1.1초) |
-| `22ED03` | 7E0 | 2분 | 재생 후 주행거리 = BE24(b45..b47) × 0.256 km, 차압(다른 식) = b36 × 4.31373 hPa (v1.9에서 2분) |
+| `22ED03` | 7E0 | 2분 | 재생 후 주행거리 = BE24(b45..b47) × 0.256 km, 차압(다른 식) = b36 × 4.31373 hPa (v1.9에서 2분); 촉매 온도 대체 = b37 × 4.7098 + 99 °C (1차), b38 × 4.7098 + 99 °C (2차) (v3.4.2) |
 | `22ED27` | 7E0 | 30초 | 배터리 전류 = BE16(b32..b33, 부호) × 0.1 A, 전압 = BE16(b34..b35) × 0.001 + 6 V, 온도 = BE16(b36..b37) × 0.5 − 40 °C, 잔량 = b9 %, 수명 = b10 %, 용량 = b20 Ah. b6~b8은 0xFF라 v3.2부터 b32..b37 16-bit 블록, 0xFFFF는 값 없음 |
 | `22ED29` | 7E0 | 60초 | DPF 총 황(Sulfur) = BE16(b0..b1) × 0.15259 mg (v3.4.1, OBDb STINGER_DPF_TOT_SULFUR_MASS) |
 | `22ED05` | 7E0 | 30초 | 크랭크 토크[추정] = b30 × 600/255 Nm (v3.4.1, 다른 현대/기아 OBDb 정의·실차 d30 변동 근거, 스팅어 정의 없음) |
@@ -704,12 +714,12 @@ SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(
 ## 4. 빌드 결과
 
 - 명령: `powershell -ExecutionPolicy Bypass -File app\build.ps1`
-- CoreTest: **1153 checks, 0 failed** (v3.4 1131 checks), 로그 재생(`replay.ps1`): **437 checks, 0 failed** (20개 파일; 세션 재시작·`STOPPED` 처리 포함)
+- CoreTest: **1159 checks, 0 failed** (v3.4.1 1153 checks), 로그 재생(`replay.ps1`): **437 checks, 0 failed** (20개 파일; 세션 재시작·`STOPPED` 처리 포함)
 - APK: `stinger-dashboard/dashboard.apk` (= `app/out/dashboard.apk`)
-- 버전: versionCode 26, versionName 3.4.1, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
-- SHA-256: `BE050F071EEC635C3BDF5056050FB5FD762CA91D61752931E6DE251B2415B9F2`
+- 버전: versionCode 27, versionName 3.4.2, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
+- SHA-256: `C053FAB3030F06F18C5A90F425E99A2E2C38A2E5D5D932AF50E0B594BD43DF80`
 - 빌드마다 SHA-256이 달라진다(두 빌드를 풀어 비교: `classes.dex`·`MANIFEST.MF`·`.SF`·`.RSA` 바이트는 같고 zip 항목 시각만 다름). 해시는 최종 파일 기준으로 적는다.
-- `E:\dashboard.apk`(SD카드)에 v3.4.1을 넣었다(이전 v3.4 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.4-E-backup.apk`로 백업). `E:\stinger_log.sh`는 v3.3 그대로이고 최종 `E:\stinger_hook.sh`(SHA-256 `68A610CE…`)도 변경 없음. GitHub `main`·`double-obd`에 v3.4.1을 올렸다.
+- `E:\dashboard.apk`(SD카드)에 v3.4.2를 넣었다(이전 v3.4.1 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.4.1-E-backup.apk`로 백업). `E:\stinger_log.sh`는 v3.3 그대로이고 최종 `E:\stinger_hook.sh`(SHA-256 `68A610CE…`)도 변경 없음. GitHub `main`·`double-obd`에 v3.4.2를 올렸다.
 - `pctest.ps1`은 블루투스·USB 가짜 클래스가 없어 컴파일되지 않는다. `build.ps1`은 CoreTest와 APK 빌드만 한다.
 
 ---
@@ -858,7 +868,7 @@ SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(
 
 *그림 12. 신호 확인 — 엔진. v2.8에서 추가한 표준 PID 10개, 모두 OBD다.*
 
-- 엔진 부하 `0104`·엔진 오일 `015C`·스로틀 위치 `0111`·가속 페달 `0149`·레일 압력 `0159`·분사 시점 `015D`·엔진 토크 `0162`·촉매 온도 `013C`·배기가스 온도 `0178`·터보 회전수 `0174`.
+- 엔진 부하 `0104`·엔진 오일 `015C`·스로틀 위치 `0111`·가속 페달 `0149`·레일 압력 `0159`·분사 시점 `015D`·엔진 토크 `0162`·촉매 온도 `013C`(v3.4.2부터 무효 시 `22ED03` b37/b38 대체)·배기가스 온도 `0178`·터보 회전수 `0174`.
 
 ![신호 확인 — 연결](v3.0/12-link.png)
 

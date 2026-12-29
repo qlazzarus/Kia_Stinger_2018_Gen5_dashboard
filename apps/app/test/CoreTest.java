@@ -2298,6 +2298,30 @@ public class CoreTest {
         near("v341 crank torque 7", 7 * 600.0 / 255, c.shown("ctq"), 1e-6);
     }
 
+    /** v3.4.2: 촉매 온도 대체 — 22ED03 d[37]/d[38] ×4.7098+99 °C. */
+    static void v342() {
+        byte[] since = new byte[64];
+        since[37] = 2; // bix296 → 108.4196 °C
+        since[38] = 6; // bix304 → 127.2588 °C
+        Model m = new Model();
+        m.frame(Obd.SINCE, since, 1000);
+        near("v342 cat from 22ED03 d37", 2 * 4.7098 + 99, m.shown("cat"), 1e-6);
+        m.frame(Obd.CAT, b("01 8E"), 1000); // invalid 013C → alternate
+        near("v342 cat 013C invalid fallback", 2 * 4.7098 + 99, m.shown("cat"), 1e-6);
+        m.frame(Obd.CAT, b("0B B8"), 1000); // valid 013C → primary kept
+        near("v342 cat 013C preferred", 260, m.shown("cat"), 1e-9);
+
+        Item cat = Items.ALL.get("cat");
+        Src d38 = null;
+        for (Src s : cat.src) if (s.can == Obd.SINCE && s.at == 38) d38 = s;
+        is("v342 cat has 22ED03 d37", true, cat.find("obd:22ED03") != null);
+        is("v342 cat has 22ED03 d38", true, d38 != null);
+        if (d38 != null) {
+            Cfg c38 = Cfg.fromSrc(cat, d38);
+            near("v342 cat d38 value", 6 * 4.7098 + 99, m.shown(cat, c38), 1e-6);
+        }
+    }
+
     public static void main(String[] a) throws Exception {
         drive();
         formulas();
@@ -2320,6 +2344,7 @@ public class CoreTest {
         v33();
         v34();
         v341();
+        v342();
         sniff();
         auto();
         tone();
