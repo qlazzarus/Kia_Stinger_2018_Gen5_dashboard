@@ -10,6 +10,48 @@
 - CoreTest: **1131 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV·시동 중 OBD 미연결 60초 종료 시험 포함
 - 로그 재생 시험: 실제 `sig_*.csv` 19개 **248 checks, 0 failed** (`app/replay.ps1`)
 
+## ⚠️ 내비 단독 OBD / P-CAN 한계와 MICOM 분석 (2026-12-29)
+
+**스팅어 5세대 내비만으로는 RPM·냉각수·부스트·DPF·TPMS·배터리 같은 엔진/차량 데이터를 볼 수 없습니다.** 대시보드 앱은 **Bluetooth/USB OBD-II 어댑터**를 기본 데이터 경로로 사용합니다.
+
+### 현재 내비가 직접 받는 기본 메시지
+- `0x8610`: 속도, 시동/엔진 동작 상태
+- `0x84D6`→`0x5D7`, `0x84ED`: 주행가능거리·누적거리
+- `0x84D7`: 변속 레버, `0x84D5`: 외기온, `0x84FA`: 드라이브 모드
+- 그 외 라디오 RDS(`0x8334`), 워치독 응답(`0x8181`) 등
+
+### ADB 직결 실측 결과
+- SD 훅의 구 `ADB_ON` 기능으로 내비에 ADB 연결(셸 `uid=2000`; root는 1회성 루트 프로브로만 확보).
+- `micomd` UART에서 MICOM→IVI 수신 ID는 `0x8610`, `0x86f1`, `0x8334`, `0x8172`, `0x8181`, `0x821e`, `0x821f`, `0x8257`, `0x8350`, `0x84ee`뿐이고 **`0x88xx` 엔진 CAN은 0건**(엔진 공회전 약 790 rpm 상태 포함).
+- IVI→MICOM `TMU_ASK_CAN_DATA(0x0723)`을 5개 ID 및 게이트 20개 CAN ID 전체에 전송했으나 **응답 0건**. `ASK_CAN_DATA(0x8222)`도 응답 없음.
+- `/dev/can*` 없음. `ttyTCC2`는 `micomd`가 점유하는 MICOM UART뿐입니다.
+- IVI 서비스(`DiagnosisService`, `ATCmdService` 등)에 엔진 OBD 조회 API는 없고, `ExtDiagCanNode.doDiagnosis()`는 로그만 찍는 스텁입니다. `com.lge.ivi.odex`에 `TMU_EVENT_P_CAN_DATA_EMS11=0x8861`·`EMS12=0x8862`·`EMS19=0x8866` 등 정의는 있으나 MICOM이 보내지 않습니다.
+
+### MICOM 펌웨어 분석 (`MICOM_GATE_REPORT.md`)
+- P-CAN High/Low는 배선도상 내비 커넥터 M09-B 2/9번에 물리 연결돼 있습니다. B-CAN은 1/8번.
+- MICOM 5ck에는 `0x88xx` 포워더 36개가 있고, 그중 **20개가 `0xfedf2f9a`.bit2 게이트**로 막혀 있습니다. 이 bit2를 세팅하는 코드는 펌웨어에 없고, `0x0723` 핸들러도 빈 스텁입니다.
+- **버전 표기 정정**: MICO 버전 바이트 `02 04 15`의 `0x15`는 10진수 21 → 실제 **02.04.21**입니다(`0xAE`=174 → `01.04.174`). 기존 “02.04.15” 표기는 잘못 읽은 것이며, 게이트 20개/패치 오프셋 분석은 실차 02.04.21 기준으로 유효합니다(스캔 40 hit = 20 ID).
+- `0x88xx` payload는 원본 CAN ID 2바이트 + CAN 데이터 8바이트이고, IVI에는 `TmuEventPCanData*` 파서가 이미 존재합니다. 스케일·오프셋은 파서가 아니라 소비 앱/신호 DB 영역입니다.
+
+### P-CAN 데이터를 내비로 받는 방법
+1. **MICOM 펌웨어 패치 (유일한 내비 자체 소프트웨어 경로)**
+   - 게이트 20개 분기 NOP(80B, 두 half) 또는 `0x5ce80`의 `set1 2`(8B), 또는 EMS11/EMS12/EMS19만 여는 최소 부분 패치(6곳 12B) 등이 분석돼 있습니다.
+   - 게이트가 열리면 `0x88xx`로 **RPM·냉각수·부스트·엔진오일·FCO·ATF/기어 등 일부**가 내비로 올 수 있습니다.
+   - **위험**: MICOM은 차량 게이트웨이 코어입니다. UART 전체 체크섬·동일 버전 재플래시·복구 절차를 벤치에서 검증하기 전에는 실차 플래시를 권하지 않습니다.
+   - **한계**: 게이트를 열어도 **DPF(포집량·온도·차압·재생), TPMS, 배터리 IBS, MAF, 레일압력, 분사시점, EGT 등은 `0x88xx` 목록에 없어 여전히 OBD-II UDS가 필요**합니다.
+2. **P-CAN 직접 탭 (하드웨어 우회)**
+   - 내비 M09-B 2/9번 또는 OBD 포트에 CAN 트랜시버(ESP32 + CAN 모듈 등)를 물려 `0x316`·`0x329`·`0x492`를 직접 읽고 USB/BT/WiFi로 앱에 전달.
+   - MICOM 플래시가 필요 없어 위험은 낮지만 배선 작업이 필요하고, 얻을 수 있는 값은 일부뿐이며 DPF·TPMS·배터리 등은 여전히 OBD가 필요합니다.
+   - P-CAN에 실제 `0x316` 등 브로드캐스트가 흐르는지는 하드웨어 CAN 스니퍼로 최종 확인이 필요합니다.
+3. **순정롬(SYST) 수정만으로는 불가**
+   - SYST는 Android/IVI 영역만 바꿉니다. P-CAN 게이트와 `0x0723` 처리는 MICOM(V850) 펌웨어 영역이라 SYST의 `changebootpart.sh` 수정만으로는 열 수 없습니다.
+
+### 결론
+- **스팅어 5세대 내비 단독으로 완전한 OBD 대시보드를 만드는 것은 불가능**합니다. MICOM 게이트 패치를 해도 일부 엔진 값만 가능하고, DPF·TPMS·배터리·MAF·레일압력·EGT 등은 Bluetooth/USB OBD-II가 계속 필요합니다.
+- 현재 대시보드가 Bluetooth OBD 어댑터를 추가해 동작하는 이유가 여기 있습니다.
+- 최종 SD 훅은 정상 부팅에서 USB를 건드리지 않아 **CarPlay와 공존**하며, `ADB_ON` 기능과 USB OBD 권한 helper는 제거했습니다.
+- 상세 로그·근거: [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0v·0w절, [`docs/VEHICLE_TEST.md`](docs/VEHICLE_TEST.md) 3-12절.
+
 ## 구성
 
 ```
@@ -135,8 +177,7 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 
 - 블루투스: 클래식 SPP ELM327 (BLE 전용 어댑터 불가). 이 내비는 PIN 입력창이 없어 앱이 `PAIRING_REQUEST`에서
   `setPin("1234")`(다음 재시도 `0000`)을 자동 입력합니다. CarPlay/Android Auto 연결 중이면 LGE 펌웨어가 페어링을 취소합니다.
-- USB: OBDLink EX(FTDI) 확인됨. `ADB_ON` 파일이 있으면 USB device 모드라 host OBD를 쓸 수 없으므로 `ADB_ON`을 빼고 부팅해야 합니다.
-  CarPlay 동글과 같은 USB 포트를 동시에 쓸 수 없습니다.
+- USB: OBDLink EX(FTDI) 확인됨. 최종 SD 훅(2026-12-29)에서 `ADB_ON` 기능과 USB OBD 권한 helper(`usb_grant_loop`)를 제거했습니다. USB OBD를 다시 쓰려면 helper를 별도로 복원해야 하며, CarPlay 동글과 같은 USB 포트를 동시에 쓸 수 없습니다.
 - 같은 OBD 버스에 다른 진단기(폰 앱 등)가 동시에 요청하면 응답이 섞여 멀티프레임 값이 깨질 수 있습니다. v2.2에서는 응답 혼입을 감지하면 능동 요청을 멈추고 ATMA로 엿들어 피하고,
   v3.0에서는 ATMA가 스스로 끝날 때 재시도를 제한(1초·3초 → `7E8` → 중단)합니다. v3.3은 기본으로 전체 CAN(ATMA ALL)을 받아 0x316 RPM 등을 읽고 `obd raw`를 남깁니다. ATMA ALL 수용·0x316 원문·버퍼 한계·복귀는 실차 검증이 필요하며, 같은 PID/DID를 동시에 묻는 경우는 구분할 수 없습니다.
 - DPF 재생 판정은 `22E0F1` DPF 온도 ≥550°C 추정입니다(실제 재생 플래그 DID 미확인, 로그 최고 372°C라 재생 구간 미검증). `0x492` `DpfLampStat`은 자동 대체로도 쓰지 않습니다.
