@@ -156,6 +156,9 @@ public final class ThemeShot {
         // F1은 탭바 없이 한 화면: 게이지+DPF가 같이 보이고, 설정 단추가 있다
         ok("f1 one page no tab bar", ui().has("tab:" + Theme.PAGE_SIG) && !ui().has("tab:" + Theme.PAGE_ECO) && !ui().has("tab:" + Theme.PAGE_F1_DRIVE));
         ok("f1 boost scale default +0.5", shows("+0.5"));
+        // F1 상단 시각 옆에 년도·날짜·요일
+        boolean f1d = shows("2026-") || shows("2027-") || shows("2028-");
+        ok("f1 top has date", f1d);
         ok("f1 shows dpf and drive together", shows("DPF 잔량") && shows("SPEED") && shows("락업") && shows("차압") && shows("타이어") && shows("배터리"));
         // 설정 단추 → 신호 확인 화면(원래 UI) → 게이지로 돌아오기
         tap("tab:" + Theme.PAGE_SIG);

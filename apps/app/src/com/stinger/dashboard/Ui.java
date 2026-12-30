@@ -1022,6 +1022,15 @@ final class Ui {
         return String.format(java.util.Locale.US, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
     }
 
+    /** F1 상단 날짜·요일: 2026-12-30 (수). */
+    private static String f1DateText() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        String[] wd = {"일", "월", "화", "수", "목", "금", "토"};
+        return String.format(java.util.Locale.US, "%04d-%02d-%02d", c.get(java.util.Calendar.YEAR),
+            c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
+            + " (" + wd[c.get(java.util.Calendar.DAY_OF_WEEK) - 1] + ")";
+    }
+
     /** 흡기온/외기온을 한 칸에 표시. */
     private void f1TileIO(float x, float y, float w, float h) {
         g.rect(x, y, w, h, 10, F1_PANEL);
@@ -1093,7 +1102,9 @@ final class Ui {
         g.rect(0, 0, W, 48, 0, F1_BG);
         g.rect(16, 10, 5, 28, 2, F1_RED);
         g.text(head, 30, 32, 22, F1_INK, true, Gx.LEFT, 120);
-        g.text(sub, 96, 32, 16, F1_DIM, false, Gx.LEFT, 300);
+        float tw = g.text(sub, 96, 32, 16, F1_DIM, false, Gx.LEFT, 300);
+        // 상단 시각 오른쪽에 년도·날짜·요일
+        g.text(f1DateText(), 96 + tw + 8, 31, 12, F1_DIM, false, Gx.LEFT, 100);
         // 시프트 라이트 (가운데 왼쪽): 2500 부터 125 rpm 간격 6칸
         float rpm = (float) m.shown("rpm");
         for (int i = 0; i < 6; i++) {
