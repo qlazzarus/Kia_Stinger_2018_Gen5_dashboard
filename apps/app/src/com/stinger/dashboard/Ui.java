@@ -1022,6 +1022,30 @@ final class Ui {
         return String.format(java.util.Locale.US, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
     }
 
+    /**
+     * 드라이브 모드 이름(스팅어 기준, 0x84FA 상위 니블): 1 COMFORT, 2 ECO, 3 SPORT, 4 CUSTOM, 5 SMART.
+     * 1~5가 아닌 값(0·15 등)이 들어오면 직전 유효값을 유지한다. 한 번도 유효값을 못 받았으면 —.
+     */
+    private int f1DriveCode = -1;
+
+    private String f1DriveLabel() {
+        double d = m.shown("drive");
+        if (!Double.isNaN(d)) {
+            int c = (int) Math.round(d);
+            if (c >= 1 && c <= 5) f1DriveCode = c;
+        }
+        String n;
+        switch (f1DriveCode) {
+            case 1: n = "COMFORT"; break;
+            case 2: n = "ECO"; break;
+            case 3: n = "SPORT"; break;
+            case 4: n = "CUSTOM"; break;
+            case 5: n = "SMART"; break;
+            default: n = Gx.NONE; break;
+        }
+        return "드라이브 " + n;
+    }
+
     /** F1 상단 날짜·요일: 2026-12-30 (수). */
     private static String f1DateText() {
         java.util.Calendar c = java.util.Calendar.getInstance();
@@ -1114,7 +1138,7 @@ final class Ui {
         // 드라이브 모드 (SYSTEM OK 왼편)
         g.rect(428, 12, 104, 28, 14, F1_PANEL);
         g.frame(428, 12, 104, 28, 14, F1_EDGE);
-        g.text("드라이브 " + vtxt("drive"), 480, 31, 13, F1_INK, true, Gx.CENTER, 92);
+        g.text(f1DriveLabel(), 480, 31, 13, F1_INK, true, Gx.CENTER, 92);
         // 재생 인디케이터 (설정 단추 왼쪽)
         boolean rg = m.shown("regen") > .5;
         g.rect(540, 12, 110, 28, 14, rg ? F1_RED : F1_PANEL);
