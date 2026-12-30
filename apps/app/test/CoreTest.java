@@ -2363,14 +2363,13 @@ public class CoreTest {
         e[7] = 81;    // maf = 81 × 1068 ÷ 5067
         e[9] = 74;    // baro
         e[18] = 34;   // flow = 34 × 1068 × 5.3537e-5
-        e[19] = (byte) 179;  // bv = 179 × 0.06606 + 2.793
+        e[19] = (byte) 179; // v3.4.6: bv 대체로 쓰지 않음
         Model r = new Model();
         r.frame(Obd.RPM, b("10 B0"), 1000); // 1068 rpm (BE16 4272 ÷ 4)
         r.frame(Obd.BARO, e, 1000);
         near("v345 rail 22ED01 d5", 29 * 10.1, r.shown("rail"), 1e-6);
         near("v345 maf 22ED01 d7", 81 * 1068.0 / 5067, r.shown("maf"), 1e-6);
         near("v345 flow 22ED01 d18", 34 * 1068.0 * 5.3537e-5, r.shown("flow"), 1e-9);
-        near("v345 bv 22ED01 d19", 179 * 0.06606 + 2.793, r.shown("bv"), 1e-6);
 
         Model p = new Model();
         p.frame(Obd.RAIL, b("0B 54"), 1000); // 2900 × 0.1 = 290 bar
@@ -2418,6 +2417,16 @@ public class CoreTest {
         near("v345 used integrates fallback flow", want * 60 / 3600, f.shown("used"), 1e-4);
     }
 
+    /** v3.4.6 검토 반영: 22ED01 d[19]는 bv 대체에서 제외(참고용). */
+    static void v346() {
+        is("v346 bv has no 22ED01 source", null, Items.ALL.get("bv").find("obd:22ED01"));
+        Model m = new Model();
+        byte[] e = new byte[34];
+        e[19] = (byte) 179;
+        m.frame(Obd.BARO, e, 1000);
+        eq("v346 bv ignores d19 only", Double.NaN, m.shown("bv"));
+    }
+
     public static void main(String[] a) throws Exception {
         drive();
         formulas();
@@ -2443,6 +2452,7 @@ public class CoreTest {
         v342();
         v344();
         v345();
+        v346();
         sniff();
         auto();
         tone();
