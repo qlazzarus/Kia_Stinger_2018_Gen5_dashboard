@@ -6,7 +6,7 @@
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
 - 현재 릴리스: **v3.4.4 (versionCode 29)** — [`dashboard.apk`](dashboard.apk)
-- APK SHA-256: `4615ECEBA9AAA612B2FD1326644B84FF512ED4C8C6BB312515507ADD3DA76A97`
+- APK SHA-256: `85C59681F6DE6CC422C5DE788836A8AB98D5F42AC244AC42E87E55139FB17EED`
 - CoreTest: **1166 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·22xx 엿듣기 해독(2201A0 RPM·22ED29 황·22B002 전압/거리·22ED05 크랭크 토크·22ED03 촉매 온도 대체·22ED01/22E0F1 냉각수·22ED01 MAP/부스트·페달·22ED03 EGT·22E001 엔진오일 대체)·공존 무송신(ATCFC0 필수·주기 무송신 엿보기·SNIFF 고정)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV·시동 중 OBD 미연결 60초 종료 시험 포함
 - 로그 재생 시험: 실제 `sig_*.csv` 21개 **487 checks, 0 failed** (`app/replay.ps1`; 12-30 v3.4.3 공존 세션 포함)
 
@@ -203,7 +203,7 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
 
 - **엿듣기 값 보강**: 12-30 실차 로그로 `cool` ← `22ED01` d[11]·`22E0F1` d[8] ×0.784314−50 °C [검증: `0105`와 652쌍 평균 오차 1.42°C, 08:47~08:48 raw 113→116 = 38.63→40.98°C], `boost` ← `22ED01` d[25] ×13.72549 hPa − 대기압(d[9]) [검증: 40쌍 평균 오차 0.0088 bar], `egt` ← `22ED03` d[38] ×4.7098+99 °C [추정: OBDb `STINGER_EXH_T_2_UP_DPF`, `0178`과 평균 3.6°C 차], `pedal` ← `22ED01` d[14] ×100/255 [추정: 유휴 37=14.51%로 `0149` 일치]. `22E001` d[34]/1.3333−48 °C 엔진 오일 대체[미확인]를 30초 능동 요청에 추가(로그 응답 0건).
 - **공존 실차 확인**: 12-30 08:47:24 초기 무송신 엿보기에서 몬스터게이지 `7E1032201A0` 요청을 감지해 `엿듣기 고정(무송신)`로 전환, 이후 우리 앱 `obd rx`/`probe` 0건.
-- **검증**: CoreTest **1166 checks, 0 failed**, 로그 재생 **487 checks, 0 failed**(21개 파일). 버전 versionCode 29 / versionName 3.4.4, APK SHA-256 `4615ECEBA9AAA612B2FD1326644B84FF512ED4C8C6BB312515507ADD3DA76A97`. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0za절, 항목별 정상/sniff 표는 [`docs/SNIFF_PIDS.md`](docs/SNIFF_PIDS.md).
+- **검증**: CoreTest **1166 checks, 0 failed**, 로그 재생 **487 checks, 0 failed**(21개 파일). 버전 versionCode 29 / versionName 3.4.4, APK SHA-256 `85C59681F6DE6CC422C5DE788836A8AB98D5F42AC244AC42E87E55139FB17EED`. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0za절, 항목별 정상/sniff 표는 [`docs/SNIFF_PIDS.md`](docs/SNIFF_PIDS.md).
 
 ## v3.4.3 변경 요약
 

@@ -518,7 +518,7 @@ SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(
 - **엔진 오일 (`oil`) [미확인]**: OBDb Stinger `STINGER_EOT` = `22E001` d[34] / 1.3333 − 48 °C(2018~2023 지원 표기). `Obd` 요청표에 30초 `22E001`을 추가하고 `Items.oil`의 `015C` 다음 대체로 넣었다. 다만 12-29·30 로그에는 `22E001` 요청/응답이 0건(로그가 v3.4.4 이전)이라 실차 응답은 미확인이고, sniff 중에는 상대가 `22E001`을 요청하지 않아 여전히 빈칸이다.
 - **해석하지 않은 것**: `22B004`(정의 없음), `22ED05` d[4]/d[27]/d[31], `22ED01` d[6]/d[8]/d[12]/d[15]/d[17]/d[22]/d[23]/d[27]/d[30], `22ED03` d[53] 재생 상태 플래그(정의는 있으나 로그상 0뿐이고 현재 재생 판정은 `22E0F1` 550°C 유지), `2201A0`의 속도·터빈/출력축 속도·슬립·브레이크(현재 53개 항목에 없음).
 - **시험**: CoreTest **1166 checks, 0 failed** — `v344()` 8개(22ED01 d[11] 냉각수, d[25] boost·d[9] baro 차감, d[14] pedal, 22E0F1 d[8] 냉각수, 22ED03 d[38] egt, 22E001 d[34] oil 및 015C 우선, 0105·0149 우선)와 0178 짧은 응답 시험을 22ED03 대체 출처가 없는 별도 모델로 분리. 로그 재생 **487 checks, 0 failed** (21개 파일 — `sig_20261230.csv` 추가, 22ED01/22E0F1/22ED03 엿듣기 값 확인).
-- **버전**: versionCode 29 / versionName 3.4.4. APK SHA-256 `4615ECEBA9AAA612B2FD1326644B84FF512ED4C8C6BB312515507ADD3DA76A97`(MD5 `249A251EDAFDD5ADDFB64A0F3D6CF953`). 로컬 `dashboard.apk`, `E:\dashboard.apk`에 넣었다(이전 E: v3.4.3 파일은 임시 `dashboard-v3.4.3-E-backup.apk`로 백업). 부팅 훅·로그 스크립트 변경 없음(최종 훅 SHA-256 `68A610CE…` 그대로).
+- **버전**: versionCode 29 / versionName 3.4.4. APK SHA-256 `85C59681F6DE6CC422C5DE788836A8AB98D5F42AC244AC42E87E55139FB17EED`(MD5 `AD85B95EEA7C308531B436E17E3C884E`). 로컬 `dashboard.apk`, `E:\dashboard.apk`에 넣었다(이전 E: v3.4.3 파일은 임시 `dashboard-v3.4.3-E-backup.apk`로 백업). 부팅 훅·로그 스크립트 변경 없음(최종 훅 SHA-256 `68A610CE…` 그대로).
 - **실차 확인 필요**: ① 일반 모드에서 `22E001` 응답이 오는지(오면 `oil` 표시), ② 가속 페달 고부하에서 `22ED01` d[14]와 표준 `0149`가 같은지, ③ `22ED03` d[38] EGT가 `0178`·주행 부하와 맞는지, ④ `22ED01` d[15]·`22ED05` d[31]의 의미.
 
 ## 1. 무엇을 바꿨나 (요약)
@@ -750,7 +750,7 @@ SD 훅에 `ADB_ON`을 넣어 내비에 ADB로 직접 붙어 확인한 결과다(
 - CoreTest: **1166 checks, 0 failed** (v3.4.3 1158 checks + v3.4.4 8개: 22ED01 d[11]/d[25]/d[14], 22E0F1 d[8], 22ED03 d[38], 22E001 d[34]·우선순위, 0105·0149 우선순위), 로그 재생(`replay.ps1`): **487 checks, 0 failed** (21개 파일; `sig_20261230.csv`의 v3.4.3 공존 세션 포함)
 - APK: `stinger-dashboard/dashboard.apk` (= `app/out/dashboard.apk`)
 - 버전: versionCode 29, versionName 3.4.4, 서명 키 기존 `app/signing/dashboard.keystore` 그대로
-- SHA-256: `4615ECEBA9AAA612B2FD1326644B84FF512ED4C8C6BB312515507ADD3DA76A97` (MD5 `249A251EDAFDD5ADDFB64A0F3D6CF953`)
+- SHA-256: `85C59681F6DE6CC422C5DE788836A8AB98D5F42AC244AC42E87E55139FB17EED` (MD5 `AD85B95EEA7C308531B436E17E3C884E`)
 - 빌드마다 SHA-256이 달라진다(두 빌드를 풀어 비교: `classes.dex`·`MANIFEST.MF`·`.SF`·`.RSA` 바이트는 같고 zip 항목 시각만 다름). 해시는 최종 파일 기준으로 적는다.
 - `E:\dashboard.apk`(SD카드)에 v3.4.4를 넣었다(이전 v3.4.3 파일은 `C:\Users\sunwoo\AppData\Local\Temp\opencode\dashboard-v3.4.3-E-backup.apk`로 백업). `E:\stinger_log.sh`는 v3.3 그대로이고 최종 `E:\stinger_hook.sh`(SHA-256 `68A610CE…`)도 변경 없음. GitHub `main`·`double-obd`에 v3.4.4를 올렸다.
 - `pctest.ps1`은 블루투스·USB 가짜 클래스가 없어 컴파일되지 않는다. `build.ps1`은 CoreTest와 APK 빌드만 한다.
