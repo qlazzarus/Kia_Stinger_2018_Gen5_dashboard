@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 값 53개의 목록과 처음 식.
+ * 값 52개의 목록과 처음 식.
  * 식의 출처: i30-pd-dashboard의 신호 환산식(MIT), 내비 펌웨어의 com.lge.ivi.message 클래스, opendbc,
  * 그리고 스팅어 2.2 디젤에서 Torque Pro로 확인한 Stinger2018_D22_TorquePIDs.csv.
  * 내비 메시지 0x84xx·0x86xx는 실차에서 확인했으므로 앞(기본)에 둔다.
@@ -61,10 +61,10 @@ public final class Items {
             atf = Obd.get(Obd.ATF), soot = Obd.get(Obd.SOOT), dpf = Obd.get(Obd.DPF),
             since = Obd.get(Obd.SINCE), bat = Obd.get(Obd.BAT), tpms = Obd.get(Obd.TPMS_REQ), fuel = Obd.get(Obd.FUEL),
             baro = Obd.get(Obd.BARO), baroStd = Obd.get(Obd.BARO_STD), sulfur = Obd.get(Obd.SULFUR),
-            crank = Obd.get(Obd.CRANK), eot = Obd.get(Obd.EOT),
-            load = Obd.get(Obd.LOAD), oil = Obd.get(Obd.OIL), thr = Obd.get(Obd.THR), pedal = Obd.get(Obd.PEDAL),
+            crank = Obd.get(Obd.CRANK),
+            load = Obd.get(Obd.LOAD), thr = Obd.get(Obd.THR), pedal = Obd.get(Obd.PEDAL),
             rail = Obd.get(Obd.RAIL), inj = Obd.get(Obd.INJ), tq = Obd.get(Obd.TQ), egt = Obd.get(Obd.EGT),
-            turbo = Obd.get(Obd.TURBO), cat = Obd.get(Obd.CAT);
+            cat = Obd.get(Obd.CAT);
         String[] w = {"앞 왼쪽", "앞 오른쪽", "뒤 왼쪽", "뒤 오른쪽"};
         Item[] tyre = new Item[8];
         // 22C00B 답은 바퀴마다 [압력(×0.2 psi), 온도(raw−50°C), 상태, 0] 4바이트이고 순서는 앞왼쪽·앞오른쪽·뒤오른쪽·뒤왼쪽이다.
@@ -180,13 +180,11 @@ public final class Items {
                 // 엔진 OBD 표준 PID(v2.8). 2018 스팅어 2.2 디젤의 지원 비트맵에 지원으로 나온 값들.
                 // 응답에서 서비스·번호(41 PID)를 뺀 데이터 기준. 실차 응답은 다음 주행 로그로 확인한다.
                 num("load", "엔진 부하", "%", 0, 0, 100, true, Src.obd(load, 0, Src.U8, 100.0 / 255, 0)),          // 0104
-                // 엔진 오일의 대체 출처: 0x492(0x8866) 데이터 4번(CrEmsEngOilTemp). 자리는 펌웨어로 확인했고 ×0.75−40은 미검증이다.
-                // 015C: 이 차 응답은 41 5C 00(1데이터 바이트 00=무효, -40°C가 아니다)뿐이다. 00/FF는 Model.none이 값 없음으로 본다.
-                // 22E001 d[34] /1.3333 − 48 °C = 엔진 오일 온도(OBDb STINGER_EOT, 2018~2023 지원). 015C가 무효일 때 대체.
+                // 엔진 오일: 0x492(0x8866) 데이터 4번(CrEmsEngOilTemp, 내비 CAN 수동 수신). 자리는 펌웨어로 확인했고 ×0.75−40은 미검증이다.
+                // v3.4.7: 정상·sniff 동일하게 0x492만 쓴다. 015C(이 차는 41 5C 00만 고정·무효)와 22E001(응답 0건·
+                // 정상 모드 전용 능동 요청)은 v3.4.7에서 제거했다.
                 num("oil", "엔진 오일", "°C", 0, -40, 215, false,
-                    Src.obd(oil, 0, Src.U8, 1, -40),
-                    Src.obd(eot, 34, Src.U8, 1.0 / 1.3333, -48),
-                    Src.at(0x492, 4, Src.U8, .75, -40)), // 015C
+                    Src.at(0x492, 4, Src.U8, .75, -40)),
                 num("thr", "스로틀 위치", "%", 0, 0, 100, false, Src.obd(thr, 0, Src.U8, 100.0 / 255, 0)),        // 0111
                 // 22ED01 d[14]는 0149 가속 페달과 같은 원시값(유휴 37→14.51%, 08:47 73에서 2201A0 relAPP·rpm 상승)으로 보는 [추정] 대체.
                 num("pedal", "가속 페달", "%", 0, 0, 100, false,
@@ -214,9 +212,7 @@ public final class Items {
                 num("egt", "배기가스 온도", "°C", 0, -40, 1300, false,
                     Src.obd(egt, 1, Src.BE16, 0.1, -40),
                     Src.obd(since, 38, Src.U8, 4.7098, 99),
-                    Src.obd(soot, 6, Src.U8, 4.7098, 0.0942, "OBD 22ED94 d[6]−21이 22ED03 d[38]과 같은 값(100%)임을 확인해 DPF 전단 배기온으로 환산 [추정]")),
-                // 0174: b0=터보 지원 비트맵, b1..b2=터보 A 회전수 (A×256+B)×10 rpm. 이 차는 41 74 00(1바이트, 지원 없음)이라 값이 없다.
-                num("turbo", "터보 회전수", "rpm", 0, 0, 250000, false, Src.obd(turbo, 1, Src.BE16, 10, 0))
+                    Src.obd(soot, 6, Src.U8, 4.7098, 0.0942, "OBD 22ED94 d[6]−21이 22ED03 d[38]과 같은 값(100%)임을 확인해 DPF 전단 배기온으로 환산 [추정]"))
             }
         };
         for (Item[] g : BY_GROUP) for (Item i : g) ALL.put(i.id, i);

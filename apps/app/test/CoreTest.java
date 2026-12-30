@@ -539,7 +539,7 @@ public class CoreTest {
     }
 
     static final String[] BACK = {"rpm", "num", "cool", "atf", "boost", "lock", "flow", "regen", "iat", "tp0", "tp1", "tp2", "tp3",
-        "bv", "ba", "bs", "bt", "bh", "baro", "oil"};
+        "bv", "ba", "bs", "bt", "bh", "baro"};
 
     /** v3.0: 이 차에서 온 적 없는 0x88xx CAN은 OBD 뒤로 가고, 실차에서 확인한 내비 메시지는 그대로 앞이다. */
     static void verifiedFirst() {
@@ -549,7 +549,8 @@ public class CoreTest {
             is("obd first " + id, true, m.cfg.get(id).src.startsWith("obd:"));
             is("can last " + id, true, Items.absent(i.src[i.src.length - 1].can));
         }
-        for (Item i : Items.ALL.values()) is("default is not absent " + i.id, false, Items.absent(i.src[0].can));
+        for (Item i : Items.ALL.values()) if (!i.id.equals("oil")) is("default is not absent " + i.id, false, Items.absent(i.src[0].can));
+        is("oil default is CAN only", "0x492", m.cfg.get("oil").src);
         is("spd nav first", "0x8610", m.cfg.get("spd").src);
         is("lev nav first", "0x84D7", m.cfg.get("lev").src);
         is("eco app only", 1, Items.ALL.get("eco").src.length);
@@ -841,9 +842,9 @@ public class CoreTest {
         eq("fx rate nan full", 0, UiFx.rate(1, Double.NaN));
         eq("fx boost 1.22 hot", 0.6, UiFx.boostHeat(1.22));
 
-        // 8) OBD 0xFF 센티널: oil / iat / dt / regen
+        // 8) 0xFF 센티널: oil(0x492 d4) / iat / dt / regen
         Model m = new Model();
-        m.frame(Obd.OIL, b("FF"), 1000);
+        m.frame(0x492, b("00 00 80 3E FF 00 00 00"), 1000);
         eq("oil 0xff none", Double.NaN, m.shown("oil"));
         byte[] dpf = new byte[40];
         dpf[20] = (byte) 255; dpf[31] = 20; dpf[32] = (byte) 255;
@@ -1091,8 +1092,6 @@ public class CoreTest {
         // v2.8 엔진 OBD 표준 PID: 응답에서 41 PID를 뺀 데이터 기준
         m.frame(Obd.LOAD, b("80"), t);
         near("obd load", 128 * 100.0 / 255, m.shown("load"), 1e-9);
-        m.frame(Obd.OIL, b("96"), t);
-        eq("obd oil temp", 110, m.shown("oil"));
         m.frame(Obd.THR, b("40"), t);
         near("obd throttle", 64 * 100.0 / 255, m.shown("thr"), 1e-9);
         m.frame(Obd.PEDAL, b("80"), t);
@@ -1112,9 +1111,6 @@ public class CoreTest {
         // 0178: b0=지원 비트맵, b1..b2=센서1 3000 → 300 − 40 = 260 °C
         m.frame(Obd.EGT, b("0F 0B B8 00 00 00 00 00 00"), t);
         near("obd egt sensor1", 260, m.shown("egt"), 1e-9);
-        // 0174: b0=지원 비트맵, b1..b2=터보 A 10000 → ×10 = 100000 rpm
-        m.frame(Obd.TURBO, b("03 27 10 00 00"), t);
-        near("obd turbo A", 100000, m.shown("turbo"), 1e-9);
         // 응답이 짧으면 0178은 값 없음(22ED03 대체가 없으면 NaN)
         Model shortEgt = new Model();
         shortEgt.frame(Obd.EGT, b("0F 0B"), t + 1);
@@ -1139,16 +1135,12 @@ public class CoreTest {
         eq("elm dpf AF", 0, r.d[31] & 255);
         eq("elm dpf AG", 0, r.d[32] & 255);
         eq("elm dpf U", 129, r.d[20] & 255);
-        // v2.8: 0178(배기가스 온도, 11바이트=멀티프레임)과 0174(터보 회전수, 7바이트=한 프레임) 파싱
+        // v2.8: 0178(배기가스 온도, 11바이트=멀티프레임) 파싱
         r = Elm.parse("7E8100B41780F0BB800\r7E8210000000000\r", Obd.get(Obd.EGT));
         is("elm egt state", Elm.OK, r.state);
         eq("elm egt len", 9, r.d.length);
         eq("elm egt bitmap", 0x0F, r.d[0] & 255);
         eq("elm egt b1", 0x0B, r.d[1] & 255);
-        r = Elm.parse("7E8" + "07" + "41" + "74" + "03" + "27" + "10" + "00" + "00" + "\r", Obd.get(Obd.TURBO));
-        is("elm turbo state", Elm.OK, r.state);
-        eq("elm turbo len", 5, r.d.length);
-        eq("elm turbo b0", 0x03, r.d[0] & 255);
         r = Elm.parse("7E8037F2231\r", Obd.get(Obd.DPF));
         is("elm refused", Elm.REFUSED, r.state);
         eq("elm refused code", 0x31, r.code);
@@ -1609,7 +1601,7 @@ public class CoreTest {
         is("num zero", "0", Fmt.num(0));
         is("hm", "1:05", Fmt.hm(65 * 60000 + 59000));
         is("hex", "0A", Fmt.hex2(10));
-        eq("items", 53, Items.ALL.size());
+        eq("items", 52, Items.ALL.size());
     }
 
     static String num(double v, int k) {
@@ -1624,7 +1616,7 @@ public class CoreTest {
         Drive.row(b, "d,t", null, m);
         String[] h = Drive.header().trim().split(",", -1), r = b.toString().split(",", -1);
         eq("columns", h.length, r.length);
-        eq("columns without diagnostics", 8 + 53, h.length);
+        eq("columns without diagnostics", 8 + 52, h.length);
         for (int i = 2; i < r.length; i++) is("blank " + h[i], "", r[i].trim());
         feed(m, OK, 1000);
         m.tick(1000);
@@ -1881,7 +1873,6 @@ public class CoreTest {
         is("tpms poll 30s", 30000L, Obd.get(Obd.TPMS_REQ).every);
         // v2.8 엔진 OBD 표준 PID
         is("load fast", true, Obd.get(Obd.LOAD).fast());
-        is("oil poll 30s", 30000L, Obd.get(Obd.OIL).every);
         is("thr poll 30s", 30000L, Obd.get(Obd.THR).every);
         is("pedal poll 30s", 30000L, Obd.get(Obd.PEDAL).every);
         is("rail poll 15s", 15000L, Obd.get(Obd.RAIL).every);
@@ -1889,8 +1880,7 @@ public class CoreTest {
         is("tq poll 30s", 30000L, Obd.get(Obd.TQ).every);
         is("cat poll 60s", 60000L, Obd.get(Obd.CAT).every);
         is("egt poll 30s", 30000L, Obd.get(Obd.EGT).every);
-        is("turbo poll 30s", 30000L, Obd.get(Obd.TURBO).every);
-        is("new standard pids", 10, Items.BY_GROUP[5].length);
+        is("engine pids", 9, Items.BY_GROUP[5].length);
         // 신호 확인 화면 그룹: 6개, 한 그룹에 10개(2열×5줄)까지 들어가야 화면에 다 보인다
         is("groups", 6, Items.GROUPS.length);
         is("group arrays", Items.GROUPS.length, Items.BY_GROUP.length);
@@ -2105,22 +2095,14 @@ public class CoreTest {
         tz.frame(Obd.TPMS_REQ, empty, 1000);
         eq("v32 tpms empty only none", Double.NaN, tz.shown("tp0"));
 
-        // 015C=00, 013C=01 8E, 0174=1바이트 응답은 값 없음
+        // v3.4.7: 015C(00 고정·무효) 정상 모드 능동 요청 제거, 013C=01 8E는 값 없음
         Model sm = new Model();
-        sm.frame(Obd.OIL, b("00"), 1000);
-        eq("v32 oil 00 none", Double.NaN, sm.shown("oil"));
-        sm.frame(Obd.OIL, b("96"), 2000);
-        eq("v32 oil 96", 110, sm.shown("oil"));
-        sm.frame(Obd.OIL, b("FF"), 2000);
-        eq("v32 oil FF none", Double.NaN, sm.shown("oil"));
         sm.frame(Obd.CAT, b("01 8E"), 1000);
         eq("v32 cat 018E none", Double.NaN, sm.shown("cat"));
         sm.frame(Obd.CAT, b("FF FF"), 1000);
         eq("v32 cat FFFF none", Double.NaN, sm.shown("cat"));
         sm.frame(Obd.CAT, b("0B B8"), 1000);
         near("v32 cat real", 260, sm.shown("cat"), 1e-9);
-        sm.frame(Obd.TURBO, b("00"), 1000);
-        eq("v32 turbo 1byte none", Double.NaN, sm.shown("turbo"));
 
         // 진단용 원문 기록 보조: OBD 헤더 판별, TPMS 22C00B 스니퍼 재조립
         is("v32 isObdLine 7A8", true, Sniffer.isObdLine("7A8102062C00BFFFFFF"));
@@ -2321,7 +2303,7 @@ public class CoreTest {
         }
     }
 
-    /** v3.4.4: 22ED01/22E0F1 냉각수·MAP(부스트)·페달, 22ED03 EGT, 22E001 엔진오일. */
+    /** v3.4.4: 22ED01/22E0F1 냉각수·MAP(부스트)·페달, 22ED03 EGT. (22E001 oil은 v3.4.7에서 제거) */
     static void v344() {
         byte[] ed01 = new byte[34];
         ed01[9] = 74;    // baro = 74 × 13.72549 = 1015.686 hPa
@@ -2341,14 +2323,6 @@ public class CoreTest {
         since[38] = 2; // EGT = 2 × 4.7098 + 99 = 108.4196
         m.frame(Obd.SINCE, since, 1000);
         near("v344 egt 22ED03 d38", 2 * 4.7098 + 99, m.shown("egt"), 1e-6);
-
-        Model o = new Model();
-        byte[] eot = new byte[35];
-        eot[34] = (byte) 129; // 129 / 1.3333 − 48 = 48.7524
-        o.frame(Obd.EOT, eot, 1000);
-        near("v344 oil 22E001 d34", 129 / 1.3333 - 48, o.shown("oil"), 1e-3);
-        o.frame(Obd.OIL, b("96"), 1000);
-        near("v344 oil 015C preferred", 110, o.shown("oil"), 1e-9);
 
         m.frame(Obd.COOL, b("5B"), 1000);
         eq("v344 cool 0105 preferred", 51, m.shown("cool"));
@@ -2427,6 +2401,24 @@ public class CoreTest {
         eq("v346 bv ignores d19 only", Double.NaN, m.shown("bv"));
     }
 
+    /** v3.4.7: turbo 삭제, 엔진 오일 정상/sniff 공통(0x492만), 015C·22E001·0174 요청 제거. */
+    static void v347() {
+        is("v347 items 52", 52, Items.ALL.size());
+        is("v347 no turbo item", false, Items.ALL.containsKey("turbo"));
+        is("v347 engine group 9", 9, Items.BY_GROUP[5].length);
+        is("v347 no 0174 request", false, Obd.has(0x10000 | 0x74));
+        is("v347 no 015C request", false, Obd.has(0x10000 | 0x5C));
+        is("v347 no 22E001 request", false, Obd.has(0x220000 | 0xE001));
+        Item oil = Items.ALL.get("oil");
+        is("v347 oil source count 1", 1, oil.src.length);
+        is("v347 oil only 0x492", "0x492", oil.src[0].key);
+        Model m = new Model();
+        m.frame(0x492, b("00 00 80 3E 96 00 00 00"), 1000);
+        near("v347 oil 0x492 d4", 150 * .75 - 40, m.shown("oil"), 1e-9);
+        m.frame(0x492, b("00 00 80 3E 00 00 00 00"), 2000);
+        eq("v347 oil 0x492 00 none", Double.NaN, m.shown("oil"));
+    }
+
     public static void main(String[] a) throws Exception {
         drive();
         formulas();
@@ -2453,6 +2445,7 @@ public class CoreTest {
         v344();
         v345();
         v346();
+        v347();
         sniff();
         auto();
         tone();
