@@ -36,12 +36,26 @@
 2. **업데이트할 차종을 선택** 화면에서 왼쪽 차종 목록의 **스팅어**를 고르고, 오른쪽에서 **`스팅어 [표준형 5세대]`**를 선택한다.
    - 표시 정보: `표준형 5세대 내비게이션`, 배포일 `26년 9월`, 소프트웨어 버전 `CK.KOR.SOP.061.250114.STD_M`, 저장 방식 `SD카드`, 포맷 `FAT32`
    - **확인**을 누른다.
+
+   ![Navigation Updater 차종 선택 화면 — 스팅어 [표준형 5세대]](images/nau_1_vehicle_select.png)
+
+   *그림 1. 차종 선택 화면 — 왼쪽 목록에서 `스팅어`를 고르고 오른쪽에서 `스팅어 [표준형 5세대]`(`CK.KOR.SOP.061.250114.STD_M`)를 선택한다.*
+
 3. **파일을 다운로드할 위치를 설정해주세요** 화면:
    - 최종 저장 위치: **하드디스크** (예: `하드디스크 [237.82 GB]`)
    - 임시 파일 저장 경로: `C:\Users\sunwoo\Downloads\NaU` (기본값, 변경 가능)
    - 필요한 용량: 약 **21GB** (데이터 용량 11GB). 다운로드·압축 해제 중 추가 공간이 필요하므로 하드디스크 여유 공간을 확인한다.
    - **확인**을 누르면 다운로드가 시작된다.
+
+   ![Navigation Updater 다운로드 위치 설정 화면 — 하드디스크와 C:\Users\sunwoo\Downloads\NaU](images/nau_2_download_location.png)
+
+   *그림 2. 다운로드 위치 설정 화면 — 최종 저장 위치 `하드디스크`, 임시 파일 저장 경로 `C:\Users\sunwoo\Downloads\NaU`.*
+
 4. **파일 다운로드가 완료되었습니다** 화면이 나오면 완료된 것이다. 화면에는 다운로드 위치가 `C:\Users\sunwoo\Downloads\NaU`로 표시된다.
+
+   ![Navigation Updater 다운로드 완료 화면 — SD 카드로 복사 버튼과 STEP 1·2](images/nau_3_download_done.png)
+
+   *그림 3. 다운로드 완료 화면 — `SD 카드로 복사` 버튼이 보인다. 주의: 이 버튼은 **순정 폴더 상태에서만** 사용한다(2-1절).*
 
 다운로드가 끝나면 실제 파일은 다음 폴더에 있다.
 
@@ -137,6 +151,8 @@ SD 카드를 PC에 연결하고 SD 카드 **루트**를 연다.
 - 기본 빌드에는 최종 V2 훅이 들어 있다.
 - 저장소의 `rom/build/stinger_hook_v2.sh`를 직접 쓸 경우 SD 카드 루트에 `stinger_hook.sh`라는 이름으로 복사한다.
 - 이 파일은 부팅 때 `changebootpart.sh`가 `/storage/sdcard1/stinger_hook.sh`로 실행한다. **줄 바꿈은 LF**여야 하며 메모장에서 편집하지 않는다.
+- 빌드 출력(`Stinger_SD_build\stinger_hook.sh`)과 저장소 `rom/build/stinger_hook_v2.sh`의 내용이 같으면 어느 쪽을 복사해도 된다. 다만 저장소에서 직접 복사할 때는 파일 이름을 반드시 `stinger_hook.sh`로 바꾼다(이름이 `stinger_hook_v2.sh`인 채면 `changebootpart.sh`가 찾지 못한다).
+- 이 파일이 없으면 `changebootpart.sh`가 순정 host/CarPlay 상태로 되돌린다. 즉 앱 자동 설치·실행과 로그 기록도 꺼진다.
 
 ### 4-4. `dashboard.apk` 복사
 
