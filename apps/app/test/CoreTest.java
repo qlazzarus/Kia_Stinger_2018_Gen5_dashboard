@@ -1860,6 +1860,103 @@ public class CoreTest {
         is("auto next from tyre", 0, AutoShow.next(3));
     }
 
+    /** v3.4.8: 테마(페이지 구성) - 분석 5탭 / F1 게이지 2탭 / 시계 3탭. */
+    static void theme() {
+        is("theme keys", 3, Theme.KEYS.length);
+        is("theme names analyze", "분석 테마", Theme.name(Theme.ANALYZE));
+        is("theme names f1", "F1 테마", Theme.name(Theme.F1));
+        is("theme names clock", "시계 테마", Theme.name(Theme.CLOCK));
+        is("theme unknown falls back to analyze name", "분석 테마", Theme.name("nope"));
+        is("theme null falls back to analyze name", "분석 테마", Theme.name(null));
+
+        // 분석 테마: 기존 5페이지 그대로
+        int[] a = Theme.pages(Theme.ANALYZE);
+        is("analyze 5 pages", 5, a.length);
+        is("analyze page0 drive", Theme.PAGE_DRIVE, a[0]);
+        is("analyze page4 sig", Theme.PAGE_SIG, a[4]);
+        is("analyze tabs 5", 5, Theme.tabs(Theme.ANALYZE).length);
+        is("analyze first drive", Theme.PAGE_DRIVE, Theme.first(Theme.ANALYZE));
+        is("analyze indexOf sig", 4, Theme.indexOf(Theme.ANALYZE, Theme.PAGE_SIG));
+        is("analyze indexOf f1 page -1", -1, Theme.indexOf(Theme.ANALYZE, Theme.PAGE_F1_DRIVE));
+
+        // F1 테마: 주행+DPF 한 화면(게이지) + 설정(신호 확인). 하단 탭바 대신 설정 버튼으로 들어간다
+        int[] f = Theme.pages(Theme.F1);
+        is("f1 2 pages", 2, f.length);
+        is("f1 page0 f1 drive", Theme.PAGE_F1_DRIVE, f[0]);
+        is("f1 page1 sig", Theme.PAGE_SIG, f[1]);
+        is("f1 tabs 2", 2, Theme.tabs(Theme.F1).length);
+        is("f1 tab0 게이지", "게이지", Theme.tabs(Theme.F1)[0]);
+        is("f1 tab1 설정", "설정", Theme.tabs(Theme.F1)[1]);
+        is("f1 first f1 drive", Theme.PAGE_F1_DRIVE, Theme.first(Theme.F1));
+        is("f1 has no eco", -1, Theme.indexOf(Theme.F1, Theme.PAGE_ECO));
+        is("f1 has no dpf page", -1, Theme.indexOf(Theme.F1, Theme.PAGE_F1_DPF));
+        is("f1 has settings page", 1, Theme.indexOf(Theme.F1, Theme.PAGE_SIG));
+        is("f1 settings cycles false", false, Theme.cycles(Theme.F1, Theme.PAGE_SIG));
+
+        // 시계 테마: 시계·주행·DPF 3페이지
+        int[] c = Theme.pages(Theme.CLOCK);
+        is("clock 3 pages", 3, c.length);
+        is("clock page0 clock", Theme.PAGE_CLOCK, c[0]);
+        is("clock page1 drive", Theme.PAGE_DRIVE, c[1]);
+        is("clock page2 dpf", Theme.PAGE_DPF, c[2]);
+        is("clock tabs 3", 3, Theme.tabs(Theme.CLOCK).length);
+        is("clock tab0 시계", "시계", Theme.tabs(Theme.CLOCK)[0]);
+        is("clock first clock page", Theme.PAGE_CLOCK, Theme.first(Theme.CLOCK));
+        is("clock has no sig", -1, Theme.indexOf(Theme.CLOCK, Theme.PAGE_SIG));
+
+        // 자동 화면 순환 대상/다음 페이지
+        is("auto analyze drive cycles", true, Theme.cycles(Theme.ANALYZE, Theme.PAGE_DRIVE));
+        is("auto analyze drive next dpf", Theme.PAGE_DPF, Theme.nextAuto(Theme.ANALYZE, Theme.PAGE_DRIVE));
+        is("auto analyze f1 page not cycles", false, Theme.cycles(Theme.ANALYZE, Theme.PAGE_F1_DRIVE));
+        is("auto f1 drive cycles", true, Theme.cycles(Theme.F1, Theme.PAGE_F1_DRIVE));
+        is("auto f1 single page", Theme.PAGE_F1_DRIVE, Theme.nextAuto(Theme.F1, Theme.PAGE_F1_DRIVE));
+        is("auto f1 plain drive not cycles", false, Theme.cycles(Theme.F1, Theme.PAGE_DRIVE));
+        is("auto clock drive cycles", true, Theme.cycles(Theme.CLOCK, Theme.PAGE_DRIVE));
+        is("auto clock drive next dpf", Theme.PAGE_DPF, Theme.nextAuto(Theme.CLOCK, Theme.PAGE_DRIVE));
+        is("auto clock dpf next drive", Theme.PAGE_DRIVE, Theme.nextAuto(Theme.CLOCK, Theme.PAGE_DPF));
+        is("auto clock clock page not cycles", false, Theme.cycles(Theme.CLOCK, Theme.PAGE_CLOCK));
+        is("auto clock first clock page", Theme.PAGE_CLOCK, Theme.autoFirst(Theme.CLOCK));
+        is("auto f1 first f1 drive", Theme.PAGE_F1_DRIVE, Theme.autoFirst(Theme.F1));
+        is("auto analyze first drive", Theme.PAGE_DRIVE, Theme.autoFirst(Theme.ANALYZE));
+
+        // 테마별 자동 순환: Next 구현이 넘어가면 그 테마 페이지 안에서만 돈다
+        AutoShow s = new AutoShow();
+        s.set(true, 1000);
+        AutoShow.Next nx = new AutoShow.Next() {
+            @Override public int next(int page) { return Theme.nextAuto(Theme.F1, page); }
+            @Override public boolean cycles(int page) { return Theme.cycles(Theme.F1, page); }
+        };
+        // F1은 한 화면: 자동 순환이라도 페이지가 바뀌지 않는다
+        is("theme auto f1 stays f1 drive", Theme.PAGE_F1_DRIVE, s.tick(2000, Theme.PAGE_F1_DRIVE, -1, false, nx, Theme.PAGE_F1_DRIVE));
+        is("theme auto f1 single page again", Theme.PAGE_F1_DRIVE, s.tick(7000, Theme.PAGE_F1_DRIVE, -1, false, nx, Theme.PAGE_F1_DRIVE));
+        // 설정 페이지(신호 확인)에 있을 때 자동 순환이 켜져 있으면 게이지 화면으로 돌아간다(next.cycles=false → first)
+        is("theme auto f1 from settings to drive", Theme.PAGE_F1_DRIVE, s.tick(12000, Theme.PAGE_SIG, -1, false, nx, Theme.PAGE_F1_DRIVE));
+        // 순환 대상이 아닌 페이지(시계 페이지 등)에서 켜지면 테마의 첫 순환 페이지로 간다
+        AutoShow sc = new AutoShow();
+        sc.set(true, 1000);
+        AutoShow.Next nc = new AutoShow.Next() {
+            @Override public int next(int page) { return Theme.nextAuto(Theme.CLOCK, page); }
+            @Override public boolean cycles(int page) { return Theme.cycles(Theme.CLOCK, page); }
+        };
+        is("theme auto clock from clock page to drive", Theme.PAGE_DRIVE, sc.tick(2000, Theme.PAGE_CLOCK, -1, false, nc, Theme.PAGE_DRIVE));
+        is("theme auto clock next dpf", Theme.PAGE_DPF, sc.tick(7000, Theme.PAGE_DRIVE, -1, false, nc, Theme.PAGE_DRIVE));
+
+        // State 저장/불러오기/폴백
+        State st = new State();
+        is("state default analyze", Theme.ANALYZE, st.theme);
+        Properties p = new Properties();
+        st.theme = Theme.F1;
+        st.save(p);
+        is("state saved theme", Theme.F1, State.load(p).theme);
+        p.setProperty("theme", "clock");
+        is("state loaded clock", Theme.CLOCK, State.load(p).theme);
+        p.setProperty("theme", "bogus");
+        is("state bogus theme falls back analyze", Theme.ANALYZE, State.load(p).theme);
+        p.remove("theme");
+        is("state missing theme falls back analyze", Theme.ANALYZE, State.load(p).theme);
+        p.setProperty("theme", "");
+        is("state empty theme falls back analyze", Theme.ANALYZE, State.load(p).theme);
+    }
     /** 1.5: 실차 로그에서 나온 문제(배터리 0xFF, TPMS 0, 연료 출렁임, DPF 주기, 음수 차압, 지원 PID) 시험. */
     static void stage1() {
         is("fuel poll 1min", 60000L, Obd.get(Obd.FUEL).every);
@@ -2448,6 +2545,7 @@ public class CoreTest {
         v347();
         sniff();
         auto();
+        theme();
         tone();
         System.out.println(n + " checks, " + bad + " failed");
         if (bad > 0) System.exit(1);

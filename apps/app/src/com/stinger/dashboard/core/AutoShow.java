@@ -13,6 +13,12 @@ public final class AutoShow {
     public static final long STEP_MS = 5000;
     /** 자동 화면이 도는 페이지: 주행(0), DPF(1), 에코(2), 타이어(3). */
     public static final int[] ORDER = {0, 1, 2, 3};
+    /** 다음 자동 페이지 규칙(기본: 분석 테마). Ui가 테마별 규칙을 넘긴다. */
+    public interface Next {
+        int next(int page);
+        /** 이 페이지가 이 규칙의 순환 대상인가(기본: 모든 페이지가 대상). */
+        default boolean cycles(int page) { return true; }
+    }
 
     private boolean on, active;
     private long lastAct = -1, nextAt;
@@ -66,6 +72,14 @@ public final class AutoShow {
      * - 설정 페이지 밖: 자동이 켜져 있으면(부팅·복귀 등) 곧바로 순환한다.
      */
     public int tick(long now, int tab, int settingsTab, boolean overlay) {
+        return tick(now, tab, settingsTab, overlay, null, -1);
+    }
+
+    /**
+     * 테마별 자동 순환. next가 null이면 기본 ORDER 규칙(분석 테마).
+     * first는 설정 페이지에서 10초 뒤 시작할 첫 페이지(-1이면 ORDER[0]).
+     */
+    public int tick(long now, int tab, int settingsTab, boolean overlay, Next next, int first) {
         if (!on) {
             active = false;
             return tab;
@@ -79,19 +93,21 @@ public final class AutoShow {
         if (active) {
             if (now < nextAt) return tab;
             nextAt = now + STEP_MS;
-            return next(tab);
+            return next == null ? next(tab) : next.next(tab);
         }
         if (tab == settingsTab) {
             if (lastAct >= 0 && now - lastAct >= IDLE_MS) {
                 active = true;
                 nextAt = now + STEP_MS;
-                return ORDER[0];
+                return first >= 0 ? first : ORDER[0];
             }
             return tab;
         }
         active = true;
         nextAt = now + STEP_MS;
-        return cycle(tab) ? tab : ORDER[0];
+        if (next == null) return cycle(tab) ? tab : ORDER[0];
+        // 테마 순환: 지금 페이지가 그 테마의 순환 대상이면 그대로 두고, 아니면 테마의 첫 순환 페이지(first)로 간다.
+        return next.cycles(tab) ? tab : (first >= 0 ? first : tab);
     }
 
     /** 자동 화면이 도는 네 페이지 중 하나인지. */

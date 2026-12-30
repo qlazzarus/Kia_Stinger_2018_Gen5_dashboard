@@ -5,9 +5,9 @@
 
 - 패키지: `com.stinger.dashboard`
 - 런처 액티비티: `com.stinger.dashboard.MainActivity`
-- 현재 릴리스: **v3.4.7 (versionCode 32)** — [`dashboard.apk`](dashboard.apk)
-- APK SHA-256: `6C0B496D1921B99C2A115BD324DCC2CFFA1545EE193CC9E03C9DE208AE130216`
-- CoreTest: **1173 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·22xx 엿듣기 해독(2201A0 RPM·22ED29 황·22B002 전압/거리·22ED05 크랭크 토크·22ED03 촉매 온도 대체·22ED01/22E0F1 냉각수·22ED01 MAP/부스트·페달·22ED03 EGT·22E001 엔진오일 대체)·22ED01 d5 레일압·d7 공기량(rpm)·d18 연료량(rpm)·22ED94 d4/d5/d6 예비(v3.4.5)·d19 bv 제외·22ED05 d31 해석 보류(v3.4.6)·turbo 삭제·oil CAN 0x492 통일·UI 페이지 분류(v3.4.7)·공존 무송신(ATCFC0 필수·주기 무송신 엿보기·SNIFF 고정)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV·시동 중 OBD 미연결 60초 종료 시험 포함
+- 현재 릴리스: **v3.4.8 (versionCode 33)** — [`dashboard.apk`](dashboard.apk)
+- APK SHA-256: `A12A1AC7FCC156872CDE3FD9035227BE06EE1D935D7BAC35357C3A8FF8BE6EA8`
+- CoreTest: **1229 checks, 0 failed** (PC 계산 시험) — 응답 혼입·엿듣기·전체 CAN(0x316/0x329/0x492)·22xx 엿듣기 해독(2201A0 RPM·22ED29 황·22B002 전압/거리·22ED05 크랭크 토크·22ED03 촉매 온도 대체·22ED01/22E0F1 냉각수·22ED01 MAP/부스트·페달·22ED03 EGT·22E001 엔진오일 대체)·22ED01 d5 레일압·d7 공기량(rpm)·d18 연료량(rpm)·22ED94 d4/d5/d6 예비(v3.4.5)·d19 bv 제외·22ED05 d31 해석 보류(v3.4.6)·turbo 삭제·oil CAN 0x492 통일·UI 페이지 분류(v3.4.7)·멀티 테마(분석/F1/시계)·F1 가변 눈금·그래프(부스트·차압·배터리·공기량)(v3.4.8)·공존 무송신(ATCFC0 필수·주기 무송신 엿보기·SNIFF 고정)·UI 강화(UiFx)·자동 화면(AutoShow)·출처 대체·연비 끊김 제외·하루 CSV·시동 중 OBD 미연결 60초 종료 시험 포함
 - 로그 재생 시험: 실제 `sig_*.csv` 21개 **487 checks, 0 failed** (`app/replay.ps1`; 12-30 v3.4.3 공존 세션 포함)
 
 ## ⚠️ 내비 단독 OBD / P-CAN 한계와 MICOM 분석 (2026-12-29)
@@ -198,6 +198,14 @@ ADB가 켜진 개발 모드에서는 `adb install -r dashboard.apk`로도 설치
   [`app/assets/NOTICE.txt`](app/assets/NOTICE.txt)와 루트 [`../NOTICE.md`](../NOTICE.md)에 있습니다.
 - Stinger 2.2 디젤 UDS/DID 정의 일부는 **OBDb/Kia-Stinger** (CC BY-SA 4.0, https://github.com/OBDb/Kia-Stinger), 부스트 MAP·냉각수 후보 자리 확인에는 OBDb Kia K5 signalset(CC BY-SA 4.0)을 참고했습니다.
 
+
+## v3.4.8 멀티 테마 요약
+
+- **테마 3종**(`core/Theme.java`): 분석 테마(기존 5탭: 주행·DPF·에코·타이어·배터리·신호 확인) / F1 테마(주행+DPF 한 화면 게이지, 하단 탭바 없음, 오른쪽 위 `설정` 단추로 신호 확인 화면) / 시계 테마(시계·주행·DPF 3탭).
+- **저장·전환**: `State.theme`(기본 `analyze`, 모르는 값은 분석으로 폴백). 신호 확인 화면 상단 8번째 `테마` 단추로 분석→F1→시계 순환. 바꾸면 새 테마 첫 화면으로 간다.
+- **F1 화면**: RPM 가변 눈금(3000부터 200 단위, 1분 유지 뒤 역순 감소)과 SPEED 가변 눈금(100부터 20 단위), BOOST 그래프(+0.5부터 0.1 단위, 1분 유지 뒤 역순), 차압 그래프(0~60 hPa·60초), 공기량 그래프(60초, 눈금 자동), 배터리 그래프(전압 10~15 V 고정 + 전류 민~맥스, 두 색), GEAR 박스(왼쪽 기어 크게 / 오른쪽 위 락업 / 오른쪽 아래 순간분사량 cc/m), 타일 6개(미션오일·냉각수·흡기온/외기온·공기량·엔진 부하·주행거리/시간+평균연비/소모연료량), 맨 아래 4블록(DPF·차압·타이어 공기압·온도·배터리), 상단 시각·드라이브 모드·시프트 라이트.
+- **시계 화면**: 시각 위에 `YYYY년 MM월 DD일 (요일)`, 아래 주행 요약·DPF 요약.
+- **검증**: CoreTest **1229 checks, 0 failed**(테마 시험 56개 추가), 로그 재생 **487 checks, 0 failed**, 테마 렌더(`ThemeShot`) **128 checks, 0 failed, 0 layout problems**. 버전 versionCode 33 / versionName 3.4.8, APK SHA-256 `A12A1AC7FCC156872CDE3FD9035227BE06EE1D935D7BAC35357C3A8FF8BE6EA8`. 상세는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 0ze절.
 
 ## v3.4.7 정리 요약
 

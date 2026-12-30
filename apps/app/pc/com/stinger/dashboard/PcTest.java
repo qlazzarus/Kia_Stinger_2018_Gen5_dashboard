@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.location.Location;
 import android.location.LocationManager;
+import android.hardware.usb.UsbManager;
 import android.os.Bundle;
 import android.os.Loop;
 import android.os.ServiceManager;
@@ -186,8 +187,8 @@ public final class PcTest {
     }
 
     static void tabs(String name) {
-        for (int i = 0; i < 6; i++) {
-            must("tab:" + i);
+        for (int i = 0; i < 5; i++) {
+            ok("button tab:" + i, tap("tab:" + i));
             draw(name + "_" + i);
         }
     }
@@ -217,7 +218,7 @@ public final class PcTest {
 
             @Override public Object system(String n) {
                 if (n.equals("activity")) return new ActivityManager();
-                if (n.equals("location")) return new LocationManager();
+                if (n.equals("location")) return new LocationManager(); if (n.equals("usb")) return new UsbManager();
                 return new WindowManager() {
                     @Override public void addView(View v, LayoutParams p) {
                         if (over != null) throw new IllegalStateException("added twice");
@@ -266,7 +267,7 @@ public final class PcTest {
         run(6000);
         ok("no rpm yet", text("rpm") == null);
         ok("missing list", core().missing().contains(0x316));
-        must("tab:5");
+        must("tab:4");
         must("grp:5");
         draw("c_link");
         must("ask");
@@ -281,7 +282,7 @@ public final class PcTest {
         run(5000);
         tabs("d_stop");
         for (int g = 0; g < 5; g++) {
-            must("tab:5");
+            must("tab:4");
             must("grp:" + g);
             draw("d_sig" + g);
         }
@@ -291,7 +292,7 @@ public final class PcTest {
         int n = 0;
         for (int g = 0; g < 5; g++) {
             for (Item i : Items.BY_GROUP[g]) {
-                must("tab:5");
+                must("tab:4");
                 must("grp:" + g);
                 if (i.diagOnly()) {
                     ok("diag not tappable " + i.id, where("open:" + i.id) == null);
@@ -313,7 +314,7 @@ public final class PcTest {
         System.out.println("edit screens " + n);
 
         // 6. 잔량 식 고치고 확인
-        must("tab:5");
+        must("tab:4");
         must("grp:2");
         must("open:soot");
         String was = text("soot");
@@ -419,7 +420,7 @@ public final class PcTest {
         run(61000);
 
         // 8-4. 부호를 먼저 눌러도 숫자는 새로 쓴다
-        must("tab:5");
+        must("tab:4");
         group("flow");
         must("open:flow");
         must("pad:add");
@@ -491,7 +492,7 @@ public final class PcTest {
         ok("price", core().model.s.price == 1689);
 
         // 10. 주행. 고치던 화면은 닫히고 단추가 없어진다
-        must("tab:5");
+        must("tab:4");
         must("grp:0");
         must("open:rpm");
         state("on 62 1850 130 48210 0 72");
@@ -504,7 +505,7 @@ public final class PcTest {
         tabs("j_go");
         must("tab:4");
         ok("no maint edit while moving", where("mopen:" + first) == null);
-        must("tab:5");
+        must("tab:4");
         must("grp:0");
         draw("j_sig");
         ok("distance grew", core().model.shown("dist") > 1.5);
@@ -590,7 +591,7 @@ public final class PcTest {
         ok("back closes to navi", backs());
 
         // 16. 기록 복사
-        must("tab:5");
+        must("tab:4");
         must("grp:5");
         must("export");
         run(500);
@@ -758,7 +759,7 @@ public final class PcTest {
         System.out.println(l[0]);
         System.out.println(l[l.length - 1]);
         System.out.println("bytes for 1 hour " + (drives()[0].length() - l[0].length()) * 1800 / (l.length - 1));
-        must("tab:5");
+        must("tab:4");
         must("grp:5");
         moving(2000, 62);
         ok("gps shown", shows("수신 중"));
@@ -796,7 +797,7 @@ public final class PcTest {
         // 끄고 켜기
         state("on 0 800 30 48232 0 20");
         run(3000);
-        must("tab:5");
+        must("tab:4");
         must("grp:5");
         must("log");
         run(1000);
@@ -842,7 +843,7 @@ public final class PcTest {
     }
 
     static boolean backs() {
-        must("tab:5");
+        must("tab:4");
         must("grp:0");
         must("open:rpm");
         act.back = false;

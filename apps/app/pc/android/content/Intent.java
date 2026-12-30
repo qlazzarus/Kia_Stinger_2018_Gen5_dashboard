@@ -7,4 +7,5 @@ public class Intent {
     public Intent(Context x, Class<?> c) { this.c = c; }
     public Intent addFlags(int f) { return this; }
     public String getAction() { return a; }
+    public Intent setPackage(String p) { return this; } public String getPackageExtra() { return null; } public int getIntExtra(String k, int d) { return d; } public Object getParcelableExtra(String k) { return null; } public boolean getBooleanExtra(String k, boolean d) { return d; } public String getStringExtra(String k) { return null; }
 }
