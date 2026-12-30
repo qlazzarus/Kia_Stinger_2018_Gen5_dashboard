@@ -1115,9 +1115,10 @@ public class CoreTest {
         // 0174: b0=지원 비트맵, b1..b2=터보 A 10000 → ×10 = 100000 rpm
         m.frame(Obd.TURBO, b("03 27 10 00 00"), t);
         near("obd turbo A", 100000, m.shown("turbo"), 1e-9);
-        // 응답이 짧으면 값 없음
-        m.frame(Obd.EGT, b("0F 0B"), t + 1);
-        eq("obd egt short none", Double.NaN, m.shown("egt"));
+        // 응답이 짧으면 0178은 값 없음(22ED03 대체가 없으면 NaN)
+        Model shortEgt = new Model();
+        shortEgt.frame(Obd.EGT, b("0F 0B"), t + 1);
+        eq("obd egt short none", Double.NaN, shortEgt.shown("egt"));
 
         // EGR은 0169가 1바이트(00)만 주고 012C/012D 값도 신뢰할 수 없어 v1.6에서 뺐다.
 
@@ -2320,6 +2321,41 @@ public class CoreTest {
         }
     }
 
+    /** v3.4.4: 22ED01/22E0F1 냉각수·MAP(부스트)·페달, 22ED03 EGT, 22E001 엔진오일. */
+    static void v344() {
+        byte[] ed01 = new byte[34];
+        ed01[9] = 74;    // baro = 74 × 13.72549 = 1015.686 hPa
+        ed01[11] = 116;  // cool = 116 × .784314 − 50 = 40.98 °C
+        ed01[14] = 37;   // pedal = 37 × 100/255 = 14.51 %
+        ed01[25] = 84;   // MAP = 84 × 13.72549 = 1152.94 hPa
+        Model m = new Model();
+        m.frame(Obd.BARO, ed01, 1000);
+        near("v344 cool 22ED01 d11", 116 * .784314 - 50, m.shown("cool"), 1e-4);
+        near("v344 boost 22ED01 d25", (84 * 13.72549 - 74 * 13.72549) / 1000, m.shown("boost"), 1e-5);
+        near("v344 pedal 22ED01 d14", 37 * 100.0 / 255, m.shown("pedal"), 1e-5);
+
+        byte[] dpf = new byte[40];
+        dpf[8] = 116; // cool 대체 22E0F1 d8
+        m.frame(Obd.DPF, dpf, 1000);
+        byte[] since = new byte[64];
+        since[38] = 2; // EGT = 2 × 4.7098 + 99 = 108.4196
+        m.frame(Obd.SINCE, since, 1000);
+        near("v344 egt 22ED03 d38", 2 * 4.7098 + 99, m.shown("egt"), 1e-6);
+
+        Model o = new Model();
+        byte[] eot = new byte[35];
+        eot[34] = (byte) 129; // 129 / 1.3333 − 48 = 48.7524
+        o.frame(Obd.EOT, eot, 1000);
+        near("v344 oil 22E001 d34", 129 / 1.3333 - 48, o.shown("oil"), 1e-3);
+        o.frame(Obd.OIL, b("96"), 1000);
+        near("v344 oil 015C preferred", 110, o.shown("oil"), 1e-9);
+
+        m.frame(Obd.COOL, b("5B"), 1000);
+        eq("v344 cool 0105 preferred", 51, m.shown("cool"));
+        m.frame(Obd.PEDAL, b("25"), 1000);
+        near("v344 pedal 0149 preferred", 37 * 100.0 / 255, m.shown("pedal"), 1e-4);
+    }
+
     public static void main(String[] a) throws Exception {
         drive();
         formulas();
@@ -2343,6 +2379,7 @@ public class CoreTest {
         v34();
         v341();
         v342();
+        v344();
         sniff();
         auto();
         tone();

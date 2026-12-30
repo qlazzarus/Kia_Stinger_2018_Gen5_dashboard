@@ -61,7 +61,7 @@ public final class Items {
             atf = Obd.get(Obd.ATF), soot = Obd.get(Obd.SOOT), dpf = Obd.get(Obd.DPF),
             since = Obd.get(Obd.SINCE), bat = Obd.get(Obd.BAT), tpms = Obd.get(Obd.TPMS_REQ), fuel = Obd.get(Obd.FUEL),
             baro = Obd.get(Obd.BARO), baroStd = Obd.get(Obd.BARO_STD), sulfur = Obd.get(Obd.SULFUR),
-            crank = Obd.get(Obd.CRANK),
+            crank = Obd.get(Obd.CRANK), eot = Obd.get(Obd.EOT),
             load = Obd.get(Obd.LOAD), oil = Obd.get(Obd.OIL), thr = Obd.get(Obd.THR), pedal = Obd.get(Obd.PEDAL),
             rail = Obd.get(Obd.RAIL), inj = Obd.get(Obd.INJ), tq = Obd.get(Obd.TQ), egt = Obd.get(Obd.EGT),
             turbo = Obd.get(Obd.TURBO), cat = Obd.get(Obd.CAT);
@@ -90,10 +90,17 @@ public final class Items {
                     Src.at(0x84D7, 0, Src.LO4, 1, 0),
                     Src.obd(atf, 20, Src.U8, 1, 0).map(11, 10, 9, 8),
                     Src.at(0x111, 1, Src.LO4, 1, 0)),
-                num("cool", "냉각수", "°C", 0, -40, 150, false, Src.obd(cool, 0, Src.U8, 1, -40), Src.at(0x329, 1, Src.U8, .75, -48)),
+                // 냉각수 대체(v3.4.4): 22ED01 d[11]·22E0F1 d[8] ×0.784314 − 50 °C. 12-30 로그에서 4→91°C를 0105와 ±1.5°C로 추종(08:49 116→40.98°C).
+                num("cool", "냉각수", "°C", 0, -40, 150, false,
+                    Src.obd(cool, 0, Src.U8, 1, -40),
+                    Src.obd(baro, 11, Src.U8, .784314, -50),   // 22ED01 d[11]
+                    Src.obd(dpf, 8, Src.U8, .784314, -50),     // 22E0F1 d[8]
+                    Src.at(0x329, 1, Src.U8, .75, -48)),
                 num("atf", "미션오일", "°C", 0, -40, 170, false, Src.obd(atf, 13, Src.U8, 1, -40), Src.at(0x111, 4, Src.U8, 1, -40)),
                 num("boost", "부스트", "bar", 2, -1.1, 3, true,
                     Src.obdGauge(map, 0, Src.U8, 10, 0, "OBD 010B 흡기 매니폴드 절대압(kPa×10=hPa)에서 대기압을 빼고 bar로 바꿉니다."),
+                    // 22ED01 d[25] ×13.72549 hPa(절대압) − 대기압(22ED01 d9). OBDb K5 BOOST_P·12-30 로그 0.03~0.14 bar 일치.
+                    Src.obdGauge(baro, 25, Src.U8, 13.72549, 0, "OBD 22ED01 d[25] 절대압(×13.72549 hPa)에서 대기압을 빼고 bar로 바꿉니다."),
                     // 펌웨어(TmuEventPCanDataEMS19.parse)에서 CrEmsBstPre의 자리(데이터 2번의 위 4비트, 3번)는 확인했다. 곱하기 1.322는 미검증이다.
                     Src.fixed(0x492, Src.F_BOOST, 1.322, 0, "0x492b", "0x492 LG식", true, "b2의 위 4비트와 b3을 이어서 읽습니다. 환산식은 실차에서 확인하지 않았습니다.")),
                 new Item("lock", "락업 클러치", "", 0, 0, 1, true, Item.SELECT,
@@ -164,9 +171,16 @@ public final class Items {
                 num("load", "엔진 부하", "%", 0, 0, 100, true, Src.obd(load, 0, Src.U8, 100.0 / 255, 0)),          // 0104
                 // 엔진 오일의 대체 출처: 0x492(0x8866) 데이터 4번(CrEmsEngOilTemp). 자리는 펌웨어로 확인했고 ×0.75−40은 미검증이다.
                 // 015C: 이 차 응답은 41 5C 00(1데이터 바이트 00=무효, -40°C가 아니다)뿐이다. 00/FF는 Model.none이 값 없음으로 본다.
-                num("oil", "엔진 오일", "°C", 0, -40, 215, false, Src.obd(oil, 0, Src.U8, 1, -40), Src.at(0x492, 4, Src.U8, .75, -40)), // 015C
+                // 22E001 d[34] /1.3333 − 48 °C = 엔진 오일 온도(OBDb STINGER_EOT, 2018~2023 지원). 015C가 무효일 때 대체.
+                num("oil", "엔진 오일", "°C", 0, -40, 215, false,
+                    Src.obd(oil, 0, Src.U8, 1, -40),
+                    Src.obd(eot, 34, Src.U8, 1.0 / 1.3333, -48),
+                    Src.at(0x492, 4, Src.U8, .75, -40)), // 015C
                 num("thr", "스로틀 위치", "%", 0, 0, 100, false, Src.obd(thr, 0, Src.U8, 100.0 / 255, 0)),        // 0111
-                num("pedal", "가속 페달", "%", 0, 0, 100, false, Src.obd(pedal, 0, Src.U8, 100.0 / 255, 0)),      // 0149
+                // 22ED01 d[14]는 0149 가속 페달과 같은 원시값(유휴 37→14.51%, 08:47 73에서 2201A0 relAPP·rpm 상승)으로 보는 [추정] 대체.
+                num("pedal", "가속 페달", "%", 0, 0, 100, false,
+                    Src.obd(pedal, 0, Src.U8, 100.0 / 255, 0),      // 0149
+                    Src.obd(baro, 14, Src.U8, 100.0 / 255, 0)),     // 22ED01 d[14] [추정]
                 // 0159: (A×256+B)×10 kPa → ×0.1 bar. 유휴 약 300 bar, 최대 약 1600~2000 bar
                 num("rail", "레일 압력", "bar", 1, 0, 2000, false, Src.obd(rail, 0, Src.BE16, 0.1, 0)),           // 0159
                 // 015D: (A×256+B)/128 − 210 °
@@ -179,7 +193,10 @@ public final class Items {
                     Src.obd(since, 37, Src.U8, 4.7098, 99),             // 22ED03 b37(센서1)
                     Src.obd(since, 38, Src.U8, 4.7098, 99)),            // 22ED03 b38(센서2)
                 // 0178: b0=센서 지원 비트맵, b1..b2=센서1 (A×256+B)/10 − 40 °C
-                num("egt", "배기가스 온도", "°C", 0, -40, 1200, false, Src.obd(egt, 1, Src.BE16, 0.1, -40)),
+                // 대체(v3.4.4): 22ED03 d[38] = Exhaust temperature 2 upstream of DPF ×4.7098+99 °C (OBDb STINGER_EXH_T_2_UP_DPF).
+                num("egt", "배기가스 온도", "°C", 0, -40, 1300, false,
+                    Src.obd(egt, 1, Src.BE16, 0.1, -40),
+                    Src.obd(since, 38, Src.U8, 4.7098, 99)),
                 // 0174: b0=터보 지원 비트맵, b1..b2=터보 A 회전수 (A×256+B)×10 rpm. 이 차는 41 74 00(1바이트, 지원 없음)이라 값이 없다.
                 num("turbo", "터보 회전수", "rpm", 0, 0, 250000, false, Src.obd(turbo, 1, Src.BE16, 10, 0))
             }
