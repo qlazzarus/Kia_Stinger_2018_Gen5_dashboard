@@ -30,6 +30,8 @@ public final class Src {
     public int[] map;
     /** 뜻이 확인되지 않아, 사용자가 직접 골랐을 때만 쓰고 대체 출처로는 쓰지 않는다. */
     public boolean manual;
+    /** OBD 값을 읽은 뒤 곱할 다른 항목 id(예: "rpm"). null이면 곱하지 않는다. */
+    public String factor;
 
     private Src(int type, String key, String label, int can, int at, int rd, int fn, double mul, double add, boolean gauge, String text) {
         this.type = type;
@@ -78,6 +80,17 @@ public final class Src {
     /** OBD 요청의 답에서 한 자리를 읽는다. */
     static Src obd(Obd.Req r, int at, int rd, double mul, double add) {
         return obd(r, at, rd, mul, add, false, null);
+    }
+
+    static Src obd(Obd.Req r, int at, int rd, double mul, double add, String text) {
+        return obd(r, at, rd, mul, add, false, text);
+    }
+
+    /** OBD 값을 읽어 곱하기·더하기 한 뒤 다른 항목(예: rpm)의 현재 값을 곱한다. */
+    static Src obdMul(Obd.Req r, int at, int rd, double mul, double add, String factor, String text) {
+        Src s = obd(r, at, rd, mul, add, false, text);
+        s.factor = factor;
+        return s;
     }
 
     static Src obdGauge(Obd.Req r, int at, int rd, double mul, double add, String text) {

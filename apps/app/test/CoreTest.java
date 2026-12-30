@@ -2356,6 +2356,68 @@ public class CoreTest {
         near("v344 pedal 0149 preferred", 37 * 100.0 / 255, m.shown("pedal"), 1e-4);
     }
 
+    /** v3.4.5: 22ED01 d5/d7/d18/d19와 22ED94 d4/d5/d6 대체 출처, 회전수 곱셈. */
+    static void v345() {
+        byte[] e = new byte[34];
+        e[5] = 29;    // rail = 29 × 10.1 = 292.9 bar
+        e[7] = 81;    // maf = 81 × 1068 ÷ 5067
+        e[9] = 74;    // baro
+        e[18] = 34;   // flow = 34 × 1068 × 5.3537e-5
+        e[19] = (byte) 179;  // bv = 179 × 0.06606 + 2.793
+        Model r = new Model();
+        r.frame(Obd.RPM, b("10 B0"), 1000); // 1068 rpm (BE16 4272 ÷ 4)
+        r.frame(Obd.BARO, e, 1000);
+        near("v345 rail 22ED01 d5", 29 * 10.1, r.shown("rail"), 1e-6);
+        near("v345 maf 22ED01 d7", 81 * 1068.0 / 5067, r.shown("maf"), 1e-6);
+        near("v345 flow 22ED01 d18", 34 * 1068.0 * 5.3537e-5, r.shown("flow"), 1e-9);
+        near("v345 bv 22ED01 d19", 179 * 0.06606 + 2.793, r.shown("bv"), 1e-6);
+
+        Model p = new Model();
+        p.frame(Obd.RAIL, b("0B 54"), 1000); // 2900 × 0.1 = 290 bar
+        near("v345 rail 0159 preferred", 290, p.shown("rail"), 1e-9);
+        p.frame(Obd.MAF, b("0B B8"), 1000);
+        near("v345 maf 0110 preferred", 30, p.shown("maf"), 1e-9);
+        p.frame(Obd.FLOW, b("00 78"), 1000);
+        near("v345 flow 015E preferred", 6, p.shown("flow"), 1e-9);
+
+        Model q = new Model();
+        byte[] d = new byte[8];
+        d[4] = 56; // cool = 56 × 0.784314 − 0.5882
+        d[5] = 23; // cat = 23 × 4.7098 + 0.0942
+        d[6] = 25; // egt = 25 × 4.7098 + 0.0942
+        q.frame(Obd.SOOT, d, 1000);
+        near("v345 cool 22ED94 d4", 56 * .784314 - .5882, q.shown("cool"), 1e-6);
+        near("v345 cat 22ED94 d5", 23 * 4.7098 + .0942, q.shown("cat"), 1e-6);
+        near("v345 egt 22ED94 d6", 25 * 4.7098 + .0942, q.shown("egt"), 1e-6);
+
+        Model miss = new Model();
+        miss.frame(Obd.BARO, e, 1000);
+        eq("v345 maf needs rpm", Double.NaN, miss.shown("maf"));
+        eq("v345 flow needs rpm", Double.NaN, miss.shown("flow"));
+
+        // rpm이 2201A0 대체여도 곱셈 인자로 동작한다
+        Model a = new Model();
+        byte[] atf = new byte[39];
+        atf[4] = 0x10; atf[5] = (byte) 0xB0; // 2201A0 d4:6 ÷4 = 1068 rpm
+        a.frame(Obd.ATF, atf, 1000);
+        a.frame(Obd.BARO, e, 1000);
+        near("v345 maf uses 2201A0 rpm", 81 * 1068.0 / 5067, a.shown("maf"), 1e-6);
+
+        // 22ED01 d18 대체 flow가 총소모량 적산에도 들어간다
+        Model f = new Model();
+        long t = 1000;
+        for (int i = 0; i < 600; i++) {
+            t += 100;
+            f.frame(Obd.RPM, b("10 B0"), t);
+            f.frame(0x8610, avn(60, true), t);
+            f.frame(Obd.BARO, e, t);
+            f.tick(t);
+        }
+        double want = 34 * 1068.0 * 5.3537e-5;
+        near("v345 flow fallback fresh", want, f.shown("flow"), 1e-9);
+        near("v345 used integrates fallback flow", want * 60 / 3600, f.shown("used"), 1e-4);
+    }
+
     public static void main(String[] a) throws Exception {
         drive();
         formulas();
@@ -2380,6 +2442,7 @@ public class CoreTest {
         v341();
         v342();
         v344();
+        v345();
         sniff();
         auto();
         tone();

@@ -91,10 +91,12 @@ public final class Items {
                     Src.obd(atf, 20, Src.U8, 1, 0).map(11, 10, 9, 8),
                     Src.at(0x111, 1, Src.LO4, 1, 0)),
                 // 냉각수 대체(v3.4.4): 22ED01 d[11]·22E0F1 d[8] ×0.784314 − 50 °C. 12-29·30 652쌍 0105 대비 평균 오차 1.42°C(최대 4.59), 08:48 raw 114→115→116 = 39.41→40.20→40.98°C.
+                // v3.4.5: 22ED94 d[4]+63이 22ED01 d[11]과 같은 값(97%, 62~64) → d4×0.784314−0.5882 [추정].
                 num("cool", "냉각수", "°C", 0, -40, 150, false,
                     Src.obd(cool, 0, Src.U8, 1, -40),
                     Src.obd(baro, 11, Src.U8, .784314, -50),   // 22ED01 d[11]
                     Src.obd(dpf, 8, Src.U8, .784314, -50),     // 22E0F1 d[8]
+                    Src.obd(soot, 4, Src.U8, .784314, -0.5882, "OBD 22ED94 d[4]+63이 22ED01 d[11]과 같은 값임을 확인(97%)해 냉각수로 환산 [추정]"),
                     Src.at(0x329, 1, Src.U8, .75, -48)),
                 num("atf", "미션오일", "°C", 0, -40, 170, false, Src.obd(atf, 13, Src.U8, 1, -40), Src.at(0x111, 4, Src.U8, 1, -40)),
                 num("boost", "부스트", "bar", 2, -1.1, 3, true,
@@ -110,7 +112,11 @@ public final class Items {
                 // 신호 확인 '엔진' 그룹은 10칸이 꽉 차서(2열×5줄) '주행' 그룹 끝에 둔다.
                 num("ctq", "크랭크 토크", "Nm", 0, 0, 600, false, Src.obd(crank, 30, Src.U8, 600.0 / 255, 0))
             }, {
-                num("flow", "순간 소모량", "L/h", 1, 0, 60, true, Src.obd(flow, 0, Src.BE16, .05, 0), Src.at(0x200, 0, Src.LE16, .04608, 0)),
+                // v3.4.5: 22ED01 d[18] × rpm × 5.3537e-5 [추정] — 정상 15/18쌍 평균 오차 2.27%, 과도기 3쌍 제외.
+                num("flow", "순간 소모량", "L/h", 1, 0, 60, true,
+                    Src.obd(flow, 0, Src.BE16, .05, 0),
+                    Src.obdMul(baro, 18, Src.U8, 5.3537e-5, 0, "rpm", "OBD 22ED01 d[18] × 회전수 × 0.00005354 [추정]. 연료 분사량에서 순간 소모량을 근사합니다."),
+                    Src.at(0x200, 0, Src.LE16, .04608, 0)),
                 num("used", "총소모량", "L", 1, 0, 99, true, Src.app(Src.A_USED, "순간 소모량을 더함", "시동을 건 뒤 순간 소모량을 계속 더합니다. 계기판과 다르면 순간 소모량의 곱하기를 고칩니다.")),
                 // 앱 계산과 계기판 값은 정의가 다른 지표라 항목(CSV 열)을 나누고 서로 대체하지 않는다(v3.0).
                 num("eco", "시동 후 연비", "km/L", 1, 0, 99.9, true,
@@ -145,7 +151,10 @@ public final class Items {
                     Src.obd(dpf, 31, Src.U8, 4.31373, -100),
                     Src.obd(since, 36, Src.U8, 4.31373, 0)),
                 num("iat", "흡기 온도", "°C", 0, -50, 150, false, Src.obd(dpf, 20, Src.U8, .784314, -50), Src.at(0x547, 2, Src.U8, .75, -48)),
-                num("maf", "공기량", "g/s", 1, 0, 400, false, Src.obd(maf, 0, Src.BE16, .01, 0))
+                // v3.4.5: 22ED01 d[7] × rpm ÷ 5067 [추정] — 능동 16쌍 평균 오차 2.28%(최대 8.65%).
+                num("maf", "공기량", "g/s", 1, 0, 400, false,
+                    Src.obd(maf, 0, Src.BE16, .01, 0),
+                    Src.obdMul(baro, 7, Src.U8, 1.0 / 5067, 0, "rpm", "OBD 22ED01 d[7] × 회전수 ÷ 5067 [추정]. 실린더당 공기량에서 공기량(g/s)을 근사합니다."))
             },
             tyre,
             {
@@ -153,7 +162,10 @@ public final class Items {
                 // 실차 로그(12-28·12-29): b32..33 부호있는/10 A, b34..35 /1000+6 V(0142와 0.1V 안에서 일치), b36..37 /2−40 °C.
                 num("bv", "배터리 전압", "V", 1, 6, 18.75, false, Src.obd(bat, 34, Src.BE16, .001, 6), Src.obd(volt, 0, Src.BE16, .001, 0),
                     // 22B002(7C6→7CE) d[5] ÷12.8 = 계기 클러스터 전압(V). 엿듣기에서 BAT/0142가 없을 때 대체.
-                    Src.obd(fuel, 5, Src.U8, 1.0 / 12.8, 0), Src.fixed(0x549, Src.F_BV, 1, 0)),
+                    // v3.4.5 대체[추정]: 22ED01 d[19] ×0.06606 + 2.793 (22ED27 전압과 r=0.94, 평균 오차 0.040 V).
+                    Src.obd(fuel, 5, Src.U8, 1.0 / 12.8, 0),
+                    Src.obd(baro, 19, Src.U8, 0.06606, 2.793, "OBD 22ED01 d[19] 선형 환산 [추정]. 22ED27 전압과 r=0.94, 동시 211쌍 평균 오차 0.040 V."),
+                    Src.fixed(0x549, Src.F_BV, 1, 0)),
                 num("ba", "배터리 전류", "A", 1, -327, 327, false, Src.obd(bat, 32, Src.BE16S, .1, 0), Src.fixed(0x549, Src.F_BA, 1, 0)),
                 num("bs", "배터리 잔량", "%", 0, 0, 100, false, Src.obd(bat, 9, Src.U8, 1, 0), Src.fixed(0x549, Src.F_BS, 1, 0)),
                 num("bt", "배터리 온도", "°C", 0, -40, 88, false, Src.obd(bat, 36, Src.BE16, .5, -40), Src.fixed(0x549, Src.F_BT, 1, 0)),
@@ -182,21 +194,28 @@ public final class Items {
                     Src.obd(pedal, 0, Src.U8, 100.0 / 255, 0),      // 0149
                     Src.obd(baro, 14, Src.U8, 100.0 / 255, 0)),     // 22ED01 d[14] [추정]
                 // 0159: (A×256+B)×10 kPa → ×0.1 bar. 유휴 약 300 bar, 최대 약 1600~2000 bar
-                num("rail", "레일 압력", "bar", 1, 0, 2000, false, Src.obd(rail, 0, Src.BE16, 0.1, 0)),           // 0159
+                // v3.4.5 대체[추정]: 22ED01 d[5] × 10.1 bar (같은 시각 0159 3쌍 265.2/273.3/289.4 bar ↔ 26/27/29).
+                num("rail", "레일 압력", "bar", 1, 0, 2000, false,
+                    Src.obd(rail, 0, Src.BE16, 0.1, 0),           // 0159
+                    Src.obd(baro, 5, Src.U8, 10.1, 0, "OBD 22ED01 d[5] × 10.1 bar [추정]. 0159 실측 3쌍과 대조해 근사합니다.")),
                 // 015D: (A×256+B)/128 − 210 °
                 num("inj", "분사 시점", "°", 1, -210, 302, false, Src.obd(inj, 0, Src.BE16, 1.0 / 128, -210)),   // 015D
                 num("tq", "엔진 토크", "%", 0, -125, 130, false, Src.obd(tq, 0, Src.U8, 1, -125)),                // 0162 (A−125)
                 // 013C: 이 차는 41 3C 01 8E(≈-0.2°C)만 고정이라 Model.none이 값 없음으로 본다.
                 // 대체: 22ED03 ECM 응답 d[37](bix296)·d[38](bix304) ×4.7098+99 °C. 엿듣기에서도 몬스터게이지가 22ED03을 이미 요청한다.
+                // v3.4.5: 22ED94 d[5]−21 = 22ED03 d[37] (100%) → 촉매 전단 온도 예비 대체 [추정].
                 num("cat", "촉매 온도", "°C", 0, -40, 1300, false,
                     Src.obd(cat, 0, Src.BE16, 0.1, -40),                 // 013C
                     Src.obd(since, 37, Src.U8, 4.7098, 99),             // 22ED03 b37(센서1)
-                    Src.obd(since, 38, Src.U8, 4.7098, 99)),            // 22ED03 b38(센서2)
+                    Src.obd(since, 38, Src.U8, 4.7098, 99),             // 22ED03 b38(센서2)
+                    Src.obd(soot, 5, Src.U8, 4.7098, 0.0942, "OBD 22ED94 d[5]−21이 22ED03 d[37]과 같은 값(100%)임을 확인해 촉매 전단 온도로 환산 [추정]")),
                 // 0178: b0=센서 지원 비트맵, b1..b2=센서1 (A×256+B)/10 − 40 °C
                 // 대체(v3.4.4): 22ED03 d[38] = Exhaust temperature 2 upstream of DPF ×4.7098+99 °C (OBDb STINGER_EXH_T_2_UP_DPF).
+                // v3.4.5: 22ED94 d[6]−21 = 22ED03 d[38] (100%) → 예비 대체 [추정].
                 num("egt", "배기가스 온도", "°C", 0, -40, 1300, false,
                     Src.obd(egt, 1, Src.BE16, 0.1, -40),
-                    Src.obd(since, 38, Src.U8, 4.7098, 99)),
+                    Src.obd(since, 38, Src.U8, 4.7098, 99),
+                    Src.obd(soot, 6, Src.U8, 4.7098, 0.0942, "OBD 22ED94 d[6]−21이 22ED03 d[38]과 같은 값(100%)임을 확인해 DPF 전단 배기온으로 환산 [추정]")),
                 // 0174: b0=터보 지원 비트맵, b1..b2=터보 A 회전수 (A×256+B)×10 rpm. 이 차는 41 74 00(1바이트, 지원 없음)이라 값이 없다.
                 num("turbo", "터보 회전수", "rpm", 0, 0, 250000, false, Src.obd(turbo, 1, Src.BE16, 10, 0))
             }

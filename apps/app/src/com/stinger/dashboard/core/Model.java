@@ -388,6 +388,15 @@ public final class Model {
             return r;
         }
         r.value = x * c.mul + c.add;
+        if (q.factor != null) {
+            double fv = shown(q.factor);
+            if (Double.isNaN(fv)) {
+                r.ok = false;
+                r.value = Double.NaN;
+                return r;
+            }
+            r.value *= fv;
+        }
         if (q.gauge) r.value = (r.value - baro()) / 1000;
         // DPF 차압은 음수가 나올 수 없다. 영점 오프셋이 이 차와 다르면 음수는 0으로 둔다.
         if (i.id.equals("dp") && r.value < 0) r.value = 0;
