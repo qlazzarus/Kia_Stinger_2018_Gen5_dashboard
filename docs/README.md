@@ -1,7 +1,8 @@
 # 문서 안내
 
+- [`NAV_UPDATER_GUIDE.md`](NAV_UPDATER_GUIDE.md) — Navigation Updater로 순정 ROM 받기 → mod ROM 빌드 → SD 카드 준비·설치
 - [`BUILD.md`](BUILD.md) — LGK 컨테이너, ROM V1 변경점, 빌드/검증 절차
-- [`ADB.md`](ADB.md) — ADB_ON 스위치, USB device ADB, Windows/Linux 연결
+- [`ADB.md`](ADB.md) — (레거시 v1 훅 전용) ADB_ON 스위치, USB device ADB, Windows/Linux 연결
 - [`LIMITATIONS.md`](LIMITATIONS.md) — 제약, 안전, 면책
 - [`RESEARCH.md`](RESEARCH.md) — LGK 검증 파이프라인 정적 분석 보고서 (한국어)
 - [`BUILD_PLAN.md`](BUILD_PLAN.md) — 빌드 및 실차 검증 계획

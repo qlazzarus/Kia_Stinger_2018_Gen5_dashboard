@@ -18,7 +18,8 @@ Personal project for a 2018 Kia Stinger (CK) Standard 5th-generation head unit
 
 - Analyzes the stock `upgrade.lgk` (TERJ / AES-128-CTR container) verification pipeline.
 - Builds a **SYST-only** modified ROM (single `/system/bin/changebootpart.sh` replacement)
-  plus SD-card boot hooks for an ADB switch and dashboard app auto-install/launch.
+  plus a final SD-card boot hook (v2) that starts SD logging when present and
+  auto-installs/launches the dashboard app (no `ADB_ON`/USB switch).
 - **Dashboard app source, release APK and docs live in [`apps/`](apps/)**, separate from the ROM tooling in `rom/`.
 
 > ⚠️ Unofficial personal project, not affiliated with Kia / Hyundai / LGE.
@@ -63,9 +64,11 @@ v3.0 screens rendered from the real `Ui.java` with the PC harness (not device ph
 - **LGK integrity**: no RSA signature on the LGK path (keyless FNV-1a + per-partition
   SHA-256 trailer + `.ver` CRC32). RSA (`/res/keys`) applies only to the separate OTA
   `update.zip` path. See [`docs/RESEARCH.md`](docs/RESEARCH.md) (Korean).
-- **SD hook**: `ADB_ON` present → USB device ADB (`usb_device`, `mtp,adb`);
-  absent → stock host/CarPlay restore. Hook v2 also installs/updates `dashboard.apk`
-  from SD only when missing/changed (MD5 check) and launches it each boot.
+- **SD hook (final v2)**: no `ADB_ON`/USB device ADB support and no USB OBD helper.
+  Normal boot keeps stock host/CarPlay; any leftover v1 `ADB_ON` state is cleaned once.
+  The hook starts `stinger_log.sh` if present, compares `dashboard.apk` MD5 with
+  `/data/local/stinger/dashboard.md5`, installs with `pm install -r` only when
+  missing/changed, and launches it each boot. Log: `/data/local/stinger/hook.log`.
 - **Dashboard app (`apps/`)**: `com.stinger.dashboard` v3.4.7 (versionCode 32). Reads OBD-II via
   Bluetooth ELM327 (classic SPP) or USB OBDLink EX (FTDI user-space USB serial on Android 4.2.2).
   RSS/temperature/DPF/TPMS/battery values, drive CSV + signal logs, SD log copy, floating
@@ -93,8 +96,8 @@ v3.0 screens rendered from the real `Ui.java` with the PC harness (not device ph
   v3.4.6 is a review correction: 22ED05 d[31] is kept only as a torque-related signal [estimated] (not confirmed as indicated torque; 16-bit BE/LE combinations checked), the 22ED01 d[19] bv fallback is removed (reference only), and 22ED94 is described as an offset-stripped snapshot of 22ED01/22ED03 temperatures.
   v3.4.7 removes the `turbo` item (0174 returned only `41 74 00`) and its request: 52 items (CSV 60 columns), 9 engine-group items. `oil` now uses only CAN `0x492` d[4] ×0.75−40 °C in both normal and sniff modes (the normal-only `22E001` and invalid `015C` were removed; no `0x492` value in the 12-29/30 logs, so blank in both). The SNIFF_PIDS table adds `UI 표시` and `페이지` columns: 36 items on the four main screens, 16 only on the `신호 확인` tab (`oil`, `thr`, `inj` are only under `신호 확인 → 엔진`). CoreTest 1173 checks, log replay 487 checks across 21 files.
   v3.4.3 adds OBD coexistence: after opening and before any active probe/request, and periodically while active (every 4 s for the first 3 min, then every 15 s), the app listens passively for 600 ms with `ATCFC0` flow control disabled. Detecting another tester's OBD request (`Sniffer.requestLine`) or two OBD response lines locks that connection into passive ATMA sniffing with no active retries; if ATMA/ATCFC0 is unsupported or sniffing repeatedly dies, the app stays silent (no OBD transmission). This prevents same-PID collisions (for example 010C) from corrupting MonsterGauge's RPM when the app starts about 1 minute after ignition. Trade-off: standard PIDs that the other tester does not request may stay blank for the rest of that connection. CoreTest 1158 checks, log replay 437 checks.
-- **Status**: ROM V1 verified on PC and booted on the test vehicle; SD hook v1/v2 and ADB
-  install verified; app v2.1 USB OBDLink EX verified in long drive logs; app v2.2-v3.4.7 coexistence, UI, eco view, Auto Display and 5-tab layout are PC-tested and CoreTest-verified (1173 checks, replay 487 checks across 21 files); v3.4.3 coexistence transition/no-TX was verified on the car on 12-30 (initial passive listen caught MonsterGauge, sniff lock, zero app TX afterwards); ATMA ALL behaviour, 0x316/0x329/0x492 real-car frames, the 550 °C regen threshold, a real-car 22C00B populated raw frame, 22ED05 torque scaling, 2201A0-vs-010C during driving, catalyst sensor identity/scaling, high-load pedal agreement, the EGT sensor location, high-load MAF/flow/rail accuracy from residual bytes and the identities of 22ED01 d[6]/d[8] still need real-car logs
+- **Status**: ROM V1 verified on PC and booted on the test vehicle; SD hook v2 dashboard
+  install/launch verified (v1 ADB connection is history); app v2.1 USB OBDLink EX verified in long drive logs; app v2.2-v3.4.7 coexistence, UI, eco view, Auto Display and 5-tab layout are PC-tested and CoreTest-verified (1173 checks, replay 487 checks across 21 files); v3.4.3 coexistence transition/no-TX was verified on the car on 12-30 (initial passive listen caught MonsterGauge, sniff lock, zero app TX afterwards); ATMA ALL behaviour, 0x316/0x329/0x492 real-car frames, the 550 °C regen threshold, a real-car 22C00B populated raw frame, 22ED05 torque scaling, 2201A0-vs-010C during driving, catalyst sensor identity/scaling, high-load pedal agreement, the EGT sensor location, high-load MAF/flow/rail accuracy from residual bytes and the identities of 22ED01 d[6]/d[8] still need real-car logs
   (`apps/docs/VEHICLE_TEST.md`). See [`VALIDATION.json`](VALIDATION.json).
 
 ## Install / build
@@ -109,9 +112,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\rom\build\Build-Rom.ps1 `
 The builder validates the stock firmware (size / SHA-256 / `.ver`), decrypts/hashes internally,
 and reproduces the tested V1 ROM byte-for-byte (`SHA-256 384770f5...72347`) with default settings.
 
-- [`INSTALL.md`](INSTALL.md) — SD card layout, update procedure, ADB flag, recovery.
+- [`INSTALL.md`](INSTALL.md) — SD card layout, update procedure, final v2 hook behavior, recovery.
+- [`docs/NAV_UPDATER_GUIDE.md`](docs/NAV_UPDATER_GUIDE.md) — Navigation Updater stock download → mod ROM build → SD card guide (Korean).
 - [`docs/BUILD.md`](docs/BUILD.md) — ROM format, build and verification.
-- [`docs/ADB.md`](docs/ADB.md) — ADB switch, USB driver notes.
+- [`docs/ADB.md`](docs/ADB.md) — legacy v1-hook ADB switch and USB driver notes.
 - [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) — limitations and disclaimer.
 
 **Dashboard app build (Windows):** JDK 21 and `android-tools/` at the repo root, then

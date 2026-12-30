@@ -16,7 +16,7 @@
 2018 Kia Stinger (CK) **표준형 5세대 내비게이션** (`LGE koecn`, Telechips TCC893X, Android 4.2.2 / API 17)를 위한 개인 프로젝트입니다.
 
 - 순정 `upgrade.lgk` (TERJ / AES-128-CTR 컨테이너)의 검증 구조를 분석하고, **SYST 파티션만 최소 수정**한 개조 ROM을 빌드합니다.
-- SD 카드 부팅 훅으로 ADB 스위치와 대시보드 앱 자동 설치/실행을 제어합니다.
+- SD 카드 부팅 훅(최종 V2)으로 로그 스크립트를 시작하고 대시보드 앱을 자동 설치/실행합니다(ADB_ON/USB 스위치 기능은 제거됨).
 - **대시보드 앱 소스·릴리스·문서는 [`apps/`](apps/)에 있습니다.** ROM/부팅 훅(`rom/`)과 앱(`apps/`)을 분리했습니다.
 
 > ⚠️ Kia / Hyundai / LGE와 무관한 비공식 개인 프로젝트입니다.  
@@ -55,12 +55,13 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 | 하려는 일 | 볼 곳 |
 |---|---|
 | 차에 설치하기 | [`INSTALL.md`](INSTALL.md) |
+| 순정 ROM 받기 → mod ROM 빌드 → SD 설치 | [`docs/NAV_UPDATER_GUIDE.md`](docs/NAV_UPDATER_GUIDE.md) |
 | 앱 기능 보기, 직접 빌드하기 | [`apps/README.md`](apps/README.md) |
 | 앱 변경 기록, OBD 요청표 | [`apps/docs/CHANGELOG.md`](apps/docs/CHANGELOG.md) |
 | 실차에서 확인된 것과 남은 것 | [`apps/docs/VEHICLE_TEST.md`](apps/docs/VEHICLE_TEST.md) |
 | 주행 기록을 SD카드로 받기 | [`apps/sd-card/README.md`](apps/sd-card/README.md) |
 | ROM 만들기 | [`rom/README.md`](rom/README.md), [`docs/BUILD.md`](docs/BUILD.md) |
-| ADB 켜고 끄기 | [`docs/ADB.md`](docs/ADB.md) |
+| ADB (레거시 v1 훅 전용) | [`docs/ADB.md`](docs/ADB.md) |
 | 나머지 문서 목록 | [`docs/README.md`](docs/README.md) |
 
 ## 핵심 요약
@@ -74,11 +75,12 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 - RECO / BOOT / BIMG / SNAP / SSNP / VTTS / MICO, 부팅 이미지/커널/복구/부트로더, 버전/지문은 **순정 그대로**.
 - LGK 경로에는 RSA 서명 검증이 없고, FNV-1a(키 없음) + 파티션별 SHA-256 trailer + `.ver` CRC32만 존재합니다. RSA(`/res/keys`)는 별도의 OTA `update.zip` 경로에만 적용됩니다. 자세한 내용은 [`docs/RESEARCH.md`](docs/RESEARCH.md).
 
-### 2. SD 부팅 훅
-- **`ADB_ON` 있음** → USB device ADB 모드 (`usb_device`, `persist.sys.usb.config=mtp,adb`, `setusbmode device`)
-- **`ADB_ON` 없음** → 순정 host/CarPlay 복원 (`iap2,ncm`, `setusbmode host`, `stop adbd`, `/data` 잔존 상태 정리)
-- **훅 v2**: SD의 `dashboard.apk` MD5를 비교해 미설치/변경 시에만 `pm install -r`, 이후 앱 실행.
-- 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/ADB.md`](docs/ADB.md).
+### 2. SD 부팅 훅 (최종 V2)
+- 최종 V2 훅(2026-12-29)은 `ADB_ON`/USB device ADB 기능과 USB OBD helper가 없다. 평소 부팅은 순정 host/CarPlay 상태를 유지한다.
+- 예전 V1 훅이 남긴 `/data/ATSON`·`/data/system/usb_mode.dat`가 있으면 첫 부팅 때 한 번만 정리한다.
+- SD의 `stinger_log.sh`가 있으면 시작하고, `dashboard.apk` MD5를 `/data/local/stinger/dashboard.md5`와 비교해 미설치/변경 시에만 `pm install -r` 후 앱을 실행한다.
+- 로그: `/data/local/stinger/hook.log`
+- 자세한 사용법은 [`INSTALL.md`](INSTALL.md), [`docs/NAV_UPDATER_GUIDE.md`](docs/NAV_UPDATER_GUIDE.md). (`docs/ADB.md`는 v1 훅 역사 기록)
 
 ### 3. 대시보드 앱 (apps/)
 - Android 4.2.2(API 17)용 네이티브 대시보드 앱 `com.stinger.dashboard`. v3.4.7(versionCode 32) 릴리스 APK 포함.
@@ -108,7 +110,7 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 ### 4. 현재 검증 상태
 - ROM V1: PC 왕복 복호화/재언팩 검증 완료, **실차 플래시 및 부팅 성공**  
   (차량 `/system/bin/changebootpart.sh` 해시가 빌드본과 일치 확인)
-- SD 훅 v1/v2로 ADB 연결, `dashboard.apk` 설치·실행 확인
+- SD 훅 v2 앱 설치·실행 확인 (v1 ADB 연결은 역사 기록)
 - 앱 v2.1: USB OBDLink EX 권한·연결·장시간 주행 로그 검증(`apps/docs/VEHICLE_TEST.md`), 재연결 백오프·연료 필터·DTE 꼬리값·부스트 눈금 조정
 - 앱 v2.2: 다른 OBD 진단기 공존(응답 혼입 파서 보강·ATMA 엿듣기·10초 백오프) — PC 시험 완료(CoreTest 568 checks, 로그 재생 103 checks), 실차 ATMA 동작은 다음 주행에서 확인 필요
 - 앱 v2.3: UI 강화 효과(설정에서 켜기/끄기, RPM·부스트·DPF 바와 숫자 강조) — CoreTest 589 checks, PC 렌더 확인, 실차 화면 확인 필요
@@ -148,7 +150,7 @@ v3.0 화면이고, 실제 `Ui.java`를 PC 하니스에서 렌더한 그림입니
 2. `rom/build/Build-Rom.ps1`로 개조 ROM 빌드 및 PC 검증
 3. SD 카드(루트)에 빌드한 `upgrade.lgk`, `Stinger_Navigation.ver`, `stinger_hook.sh`, [`apps/dashboard.apk`](apps/dashboard.apk) 배치
 4. 차량 업데이트 메뉴에서 업데이트 실행 (동일 버전 경고 시 재설치 허용)
-5. 부팅 후 SD 훅이 앱 설치/실행 및 ADB 스위치 처리
+5. 부팅 후 SD 훅이 로그 스크립트 시작, 앱 설치/실행 (USB/ADB 스위치 없음)
 
 ## 개발 · 빌드
 

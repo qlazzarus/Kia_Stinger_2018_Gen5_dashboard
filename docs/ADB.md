@@ -1,5 +1,7 @@
 # ADB 가이드
 
+> **레거시 (v1 훅 전용):** 최종 SD 훅(2026-12-29, v2)은 ADB_ON/USB device ADB 기능과 USB OBD helper를 제거했습니다. 아래 내용은 과거 v1 훅 기록이며 현재 설치에는 적용되지 않습니다. 현재 설치는 항상 순정 host/CarPlay 상태이며 [`INSTALL.md`](../INSTALL.md)와 [`NAV_UPDATER_GUIDE.md`](NAV_UPDATER_GUIDE.md)를 참고하세요.
+
 대상: 2018 Kia Stinger 표준형 5세대 내비 (LGE `koecn`, Android 4.2.2, `ro.debuggable=1`,
 `ro.adb.secure` 미설정, USB ADB ID `18D1:4E42`)
 

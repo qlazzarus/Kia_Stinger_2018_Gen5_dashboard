@@ -38,9 +38,12 @@ V1 ROM byte-for-byte (`SHA-256 384770f5…72347`).
   as stock). Its only code change: at boot completion, in a background subshell, wait up
   to 30 s for `/storage/sdcard1/stinger_hook.sh` and run it via `/system/bin/sh`; if the
   hook is missing, restore stock host/CarPlay state. Original auto-mode logic is preserved.
-- `build/stinger_hook.sh` — SD hook v1 (ADB switch only).
-- `build/stinger_hook_v2.sh` — SD hook v2 (ADB switch + `dashboard.apk` auto
-  install/update/launch; install success is confirmed from `pm install` output `Success`).
+- `build/stinger_hook.sh` — old SD hook v1 (historical; ADB_ON switch only, do not use).
+- `build/stinger_hook_v2.sh` — final SD hook v2 (2026-12-29): no `ADB_ON`/USB ADB
+  or USB OBD helper; starts `stinger_log.sh` if present, compares `dashboard.apk` MD5
+  and installs/launches the app (success confirmed from `pm install` output `Success`),
+  logs to `/data/local/stinger/hook.log`. This is the default hook copied to
+  `stinger_hook.sh` by `Build-Rom.ps1`.
 - `build/build_rom_v1.py` — original Python build script (developer/legacy; needs local
   paths, pre-decrypted plaintext and JDK for FNV). Prefer `Build-Rom.ps1` for general use.
 - `build/FnvTool.java` — FNV-1a 32-bit helper used by the Python build script.
@@ -78,9 +81,9 @@ root** (no `Stinger_Navigation` folder):
 SD root (= /storage/sdcard1)
 ├─ upgrade.lgk               ← built ROM (replace stock)
 ├─ Stinger_Navigation.ver    ← rebuilt CRC32 (replace stock)
-├─ stinger_hook.sh           ← SD boot hook (v1 or v2)
-├─ dashboard.apk             ← dashboard app (used by hook v2)
-├─ ADB_ON                    ← optional dev flag; create empty file to enable USB ADB
+├─ stinger_hook.sh           ← final SD boot hook (v2)
+├─ dashboard.apk             ← dashboard app (installed/launched by hook v2)
+├─ stinger_log.sh / LOG_COPY ← (optional) SD log copy — see apps/sd-card/
 ├─ BIN/ DATA/ vr2_6/ swversion/   ← stock map data (untouched)
 └─ HKMC_Navi_LCN.apk
 ```
@@ -89,17 +92,20 @@ Do **not** run the PC `Navigation Updater` "copy to SD" on a modified folder; it
 stage verifies `.ver`/files against server INF metadata. Copy stock first, then replace
 the two files directly on the SD card.
 
-## Boot hook behavior
+## Boot hook behavior (final v2)
 
-- `ADB_ON` present: USB device ADB mode (`usb_device`, `persist.sys.usb.config=mtp,adb`,
-  `setusbmode device`, `/data/ATSON` created), re-checked after 8 s.
-- `ADB_ON` absent: restore stock host/CarPlay (`iap2,ncm`, `setusbmode host`, stop adbd,
-  remove `/data/ATSON` and `/data/system/usb_mode.dat`), re-checked after 8 s.
-- Hook v2 also: reads `/storage/sdcard1/dashboard.apk`, compares `busybox md5sum` with
+- **No `ADB_ON`/USB device ADB support** and no USB OBD helper. Normal boot keeps stock
+  host/CarPlay (`iap2,ncm`, `setusbmode host`). If leftover v1 `ADB_ON` state exists
+  (`/data/ATSON`, `/data/system/usb_mode.dat`, non-host mode or running adbd), it is
+  cleaned once at first boot.
+- Removes old probe files from `/data/local/tmp` and starts `stinger_log.sh` if present
+  on the SD root.
+- Reads `/storage/sdcard1/dashboard.apk`, compares `busybox md5sum` with
   `/data/local/stinger/dashboard.md5`, runs `pm install -r` only when missing/changed
   (stores md5 only when `pm install` outputs `Success`), then starts
   `com.stinger.dashboard/.MainActivity` each boot (retries up to 4 times).
 - Log: `/data/local/stinger/hook.log`.
+- Step-by-step Navigation Updater → build → SD guide: [`../docs/NAV_UPDATER_GUIDE.md`](../docs/NAV_UPDATER_GUIDE.md) (Korean).
 
 ## Known limitations
 

@@ -1,7 +1,7 @@
 # 주행 기록을 SD카드로 옮기기
 
 앱은 SD카드에 직접 쓸 수 없어서, 부팅할 때 관리자 권한으로 도는 스크립트가 대신 옮깁니다.
-`changebootpart.sh`에 부팅 훅이 들어 있는 ROM(Stinger_SD_build_V1)이 필요합니다.
+`changebootpart.sh`에 부팅 훅이 들어 있는 ROM(Stinger_SD_build_V1)이 필요합니다. 전체 설치 순서는 [`../../docs/NAV_UPDATER_GUIDE.md`](../../docs/NAV_UPDATER_GUIDE.md)를 보세요.
 
 ## 넣는 법
 
@@ -9,7 +9,7 @@
 
 | 파일 | 하는 일 |
 |---|---|
-| `stinger_hook.sh` | 부팅할 때 도는 스크립트. V1의 ADB 기능에 더해 기록 복사 시작, 대시보드 APK 자동 설치·실행, USB OBD 권한 도우미(`usb_grant_loop`, 로그는 `hook.log`와 `usb_grant.log`)가 들어 있습니다 |
+| `stinger_hook.sh` | 부팅할 때 도는 최종 V2 스크립트. SD의 `stinger_log.sh`를 시작하고, `dashboard.apk`의 MD5를 비교해 새 버전/미설치일 때만 설치한 뒤 앱을 실행합니다. 로그는 `hook.log`. ADB_ON/USB OBD 도우미는 없습니다 |
 | `stinger_log.sh` | 기록을 SD카드로 옮깁니다. 주행 기록·신호 로그(`sig_*.csv`)를 2분마다 늘어난 부분만 복사합니다 |
 | `LOG_COPY` | 빈 파일. 이 파일이 있을 때만 옮깁니다. 지우면 멈춥니다 |
 
@@ -24,8 +24,8 @@ if [ -f $SD/stinger_log.sh ]; then /system/bin/sh $SD/stinger_log.sh & fi
 ## 쌓이는 곳
 
 - `StingerDash/2026-12/drive_날짜_시각.csv`: 주행 기록. 달마다 폴더가 나뉘고, 5분 넘게 쉬면 새 파일이 됩니다
-- `StingerDash/log/`: 신호 원본(`sig_*.csv`), 오류 기록, 스크립트 기록(`hook.log`, `usb_grant.log`, `copy.log`).
-  `sig_*.csv`는 이제 매 회차 늘어난 부분을 복사하고, `hook.log`·`usb_grant.log`는 부팅 뒤 첫 회차에 복사합니다
+- `StingerDash/log/`: 신호 원본(`sig_*.csv`), 오류 기록, 스크립트 기록(`hook.log`, `copy.log`). `usb_grant.log`는 예전 V1 훅 시절 파일로만 남을 수 있습니다.
+  `sig_*.csv`는 매 회차 늘어난 부분을 복사하고, `hook.log`와 `copy.log`는 부팅 뒤 첫 회차에 복사합니다
 
 ## SD카드 보호
 
