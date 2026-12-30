@@ -36,6 +36,8 @@ public final class State {
     public boolean autoShow;
     /** 진단용 원문 기록: 엿듣기 중 OBD 원문 줄(obd raw)과 TPMS/연료 ECU 필터 엿보기. 기본 켜짐(연결당 상한 있음). */
     public boolean sniffRaw = true;
+    /** 화면 테마(페이지 구성): analyze(분석) / f1 / clock. */
+    public String theme = Theme.ANALYZE;
 
     // 작은 창 위치
     public int naviX = 604, naviY = 350, cpX = 604, cpY = 396;
@@ -56,6 +58,7 @@ public final class State {
         p.setProperty("log", "" + log);
         p.setProperty("uifx", "" + uiFx);
         p.setProperty("sniffraw", "" + sniffRaw);
+        p.setProperty("theme", theme == null ? Theme.ANALYZE : theme);
         p.setProperty("window", naviX + "|" + naviY + "|" + cpX + "|" + cpY);
         p.setProperty("obd", obdMac == null ? "" : obdMac);
         p.setProperty("obdusb", obdUsb == null ? "" : obdUsb);
@@ -132,6 +135,8 @@ public final class State {
         s.log = !"false".equals(p.getProperty("log"));
         s.uiFx = "true".equals(p.getProperty("uifx"));
         s.sniffRaw = !"false".equals(p.getProperty("sniffraw"));
+        String th = p.getProperty("theme");
+        s.theme = Theme.KEYS[Theme.index(th)];
         try {
             String[] a = part(p, "window", 4);
             int[] v = new int[4];

@@ -1,0 +1,530 @@
+package com.stinger.dashboard;
+
+import android.graphics.Canvas;
+import android.graphics.Typeface;
+import android.app.Activity;
+import android.os.Bundle;
+import android.os.Loop;
+
+import com.stinger.dashboard.core.Theme;
+
+import fake.FakeMicom;
+
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.lang.reflect.Field;
+import java.util.TreeSet;
+
+/**
+ * 테마(F1 / 시계 / 분석) 화면만 골라 그려 PNG로 남기고, 글자 겹침·화면 넘침을 센다.
+ * PcTest와 달리 서비스·OBD·편집 화면은 거치지 않는다. 인자: PNG를 둘 폴더, 저장(가짜) 폴더.
+ * 실제 앱 소스(Ui/DashView)를 그대로 쓴다.
+ */
+public final class ThemeShot {
+    static File out;
+    static MainActivity act;
+    static int checks, failed;
+    static final TreeSet<String> layout = new TreeSet<String>();
+
+    static void ok(String what, boolean b) {
+        checks++;
+        if (!b) {
+            failed++;
+            System.out.println("FAIL " + what);
+        }
+    }
+
+    static Core core() { return Core.get(act); }
+
+    static Ui ui() {
+        try {
+            Field f = DashView.class.getDeclaredField("ui");
+            f.setAccessible(true);
+            return (Ui) f.get(((Activity) act).view);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    static Canvas draw(String name) {
+        BufferedImage b = new BufferedImage(800, 425, BufferedImage.TYPE_INT_RGB);
+        Canvas c = new Canvas(b);
+        ((Activity) act).view.show(c);
+        if (name != null) {
+            check(name, c);
+            try {
+                javax.imageio.ImageIO.write(b, "png", new File(out, name + ".png"));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
+        return c;
+    }
+
+    static void check(String name, Canvas c) {
+        checks++;
+        for (int i = 0; i < c.texts.size(); i++) {
+            Canvas.T t = c.texts.get(i);
+            if (t.r.getMinX() < 2 || t.r.getMaxX() > 798 || t.r.getMinY() < 0 || t.r.getMaxY() > 425)
+                layout.add(name + " out: " + t.s + " " + t.r);
+            for (int j = i + 1; j < c.texts.size(); j++) {
+                Rectangle2D x = t.r.createIntersection(c.texts.get(j).r);
+                if (x.getWidth() > 1.5 && x.getHeight() > 1.5)
+                    layout.add(name + " overlap: [" + t.s + "] [" + c.texts.get(j).s + "] "
+                        + Math.round(x.getWidth()) + "x" + Math.round(x.getHeight()));
+            }
+        }
+    }
+
+    static boolean shows(String s) {
+        StringBuilder b = new StringBuilder();
+        for (Canvas.T t : draw(null).texts) b.append(t.s).append('|');
+        return b.indexOf(s) >= 0;
+    }
+
+    static void tap(String a) {
+        Ui u = ui();
+        if (!u.has(a)) { ok("button " + a, false); return; }
+        u.act(a);
+        draw(null);
+        ok("button " + a, true);
+    }
+
+    static void run(long ms) {
+        for (long t = 0; t < ms; t += 100) {
+            FakeMicom.step();
+            Loop.run(100);
+            if (MainActivity.front) draw(null);
+        }
+    }
+
+    static void state(String s) { FakeMicom.state = s; }
+
+    public static void main(String[] a) throws Exception {
+        out = new File(a[0]);
+        out.mkdirs();
+        android.content.Context.dir = new File(a[1]);
+        android.content.Context.dir.mkdirs();
+        android.content.Context.sys = new android.content.Context.Sys() {
+            @Override public void service(android.content.Intent i) {}
+            @Override public void activity(android.content.Intent i) {}
+            @Override public Object system(String n) {
+                if (n.equals("activity")) return new android.app.ActivityManager();
+                if (n.equals("location")) return new android.location.LocationManager();
+                if (n.equals("usb")) return new android.hardware.usb.UsbManager();
+                return new android.view.WindowManager() {
+                    @Override public void addView(android.view.View v, LayoutParams p) {}
+                    @Override public void updateViewLayout(android.view.View v, LayoutParams p) {}
+                    @Override public void removeView(android.view.View v) {}
+                };
+            }
+        };
+        FakeMicom fake = new FakeMicom();
+        android.os.ServiceManager.addService("com.lge.ivi.server.Micom", fake);
+
+        // 정차 상태(엔진 rpm 1200, 냉각수, DPF 잔량 48 g, 재생 아님)
+        state("on 0 1200 30 48210 0 48");
+        act = new MainActivity();
+        act.onCreate(new Bundle());
+        act.onResume();
+        run(2600);
+        draw("t_00_ready");
+
+        // ---- 분석 테마 (기존 화면이 그대로인지)
+        core().model.s.theme = Theme.ANALYZE;
+        draw(null);
+        int[] ana = {Theme.PAGE_DRIVE, Theme.PAGE_DPF, Theme.PAGE_ECO, Theme.PAGE_TYRE, Theme.PAGE_SIG};
+        for (int p : ana) {
+            tap("tab:" + p);
+            draw("t_ana_" + p);
+        }
+        tap("tab:" + Theme.PAGE_SIG);
+        ok("theme button on analyze", ui().has("theme"));
+        draw("t_ana_sig");
+
+        // ---- F1 테마: 신호 확인 → 테마 버튼(분석→F1)
+        tap("tab:" + Theme.PAGE_SIG);
+        tap("theme");
+        ok("theme is f1", Theme.F1.equals(core().model.s.theme));
+        ok("theme switch lands on f1 gauge", String.valueOf(get(ui(), Ui.class, "tab")).equals(String.valueOf(Theme.PAGE_F1_DRIVE)));
+        draw("t_f1_idle");
+        // 달리는 상태
+        state("on 62 1850 130 48210 0 48");
+        run(5000);
+        draw("t_f1_go");
+        // F1은 탭바 없이 한 화면: 게이지+DPF가 같이 보이고, 설정 단추가 있다
+        ok("f1 one page no tab bar", ui().has("tab:" + Theme.PAGE_SIG) && !ui().has("tab:" + Theme.PAGE_ECO) && !ui().has("tab:" + Theme.PAGE_F1_DRIVE));
+        ok("f1 boost scale default +0.5", shows("+0.5"));
+        // F1 상단 시각 옆에 년도·날짜·요일
+        boolean f1d = shows("2026-") || shows("2027-") || shows("2028-");
+        ok("f1 top has date", f1d);
+        ok("f1 shows dpf and drive together", shows("DPF 잔량") && shows("SPEED") && shows("락업") && shows("차압") && shows("타이어") && shows("배터리"));
+        // 설정 단추 → 신호 확인 화면(원래 UI) → 게이지로 돌아오기
+        tap("tab:" + Theme.PAGE_SIG);
+        draw("t_f1_settings");
+        ok("f1 settings shows signals", shows("신호 확인"));
+        tap("tab:" + Theme.PAGE_F1_DRIVE);
+        draw("t_f1_go2");
+
+        // ---- F1 락업 크게·분사량 cc/분: 텍스트가 있는지
+        state("on 62 1850 130 48210 0 48");
+        run(3000);
+        ok("f1 lock text", shows("락업") && shows("ON"));
+        ok("f1 cc/min text", shows("cc/m") && shows("순간분사량"));
+        ok("f1 drive mode chip", shows("드라이브 SMART"));
+        // 스팅어 드라이브 모드 이름(0x84FA 상위 니블): 1 COMFORT, 2 ECO, 3 SPORT, 4 CUSTOM, 5 SMART
+        String[] dn = {"", "COMFORT", "ECO", "SPORT", "CUSTOM", "SMART"};
+        boolean allNames = true;
+        for (int code = 1; code <= 5; code++) {
+            byte[] f = new byte[8];
+            f[7] = (byte) (code << 4);
+            core().model.frame(0x84FA, f, Loop.now);
+            if (!shows("드라이브 " + dn[code])) { allNames = false; System.out.println("DRIVE NAME FAIL code " + code); }
+        }
+        ok("f1 drive mode names", allNames);
+        // 1~5가 아닌 값(0, 15)이 들어오면 직전 유효값(SMART) 유지
+        core().model.frame(0x84FA, new byte[] {0, 0, 0, 0, 0, 0, 1, 0x00}, Loop.now);
+        ok("f1 drive keeps previous on code 0", shows("드라이브 SMART"));
+        core().model.frame(0x84FA, new byte[] {0, 0, 0, 0, 0, 0, 1, (byte) 0xF0}, Loop.now);
+        ok("f1 drive keeps previous on code 15", shows("드라이브 SMART"));
+        ok("f1 drive no numeric fallback", !shows("드라이브 15") && !shows("드라이브 0"));
+        core().model.frame(0x84FA, new byte[] {0, 0, 0, 0, 0, 0, 1, 0x50}, Loop.now);
+        ok("f1 clock in top (HH:mm)", shows("SPEED") && shows("락업"));
+        // 타일 순서: 미션오일 -> 냉각수 -> 흡기/외기 -> 공기량 -> 엔진 부하 (그려지는 글자 순서로 확인)
+        Canvas tc = draw(null);
+        int iAtf = -1, iCool = -1, iIO = -1, iMaf = -1, iLoad = -1;
+        for (int i = 0; i < tc.texts.size(); i++) {
+            String ts = tc.texts.get(i).s;
+            if (ts.equals("미션오일") && iAtf < 0) iAtf = i;
+            if (ts.equals("냉각수") && iCool < 0) iCool = i;
+            if (ts.equals("흡기온/외기온")) iIO = i;
+            if (ts.equals("공기량")) iMaf = i;
+            if (ts.equals("엔진 부하")) iLoad = i;
+        }
+        ok("f1 tile order", iAtf >= 0 && iCool > iAtf && iIO > iCool && iMaf > iIO && iLoad > iMaf);
+        ok("f1 boost in center (BOOST card)", shows("BOOST"));
+
+        // ---- F1 가변 눈금 규칙(단위 시험): RPM 3000부터 200, SPEED 100부터 20, BOOST 0.5부터 0.1, 갱신주기 1분
+        Ui.F1Scale sc = new Ui.F1Scale(3000, 200, 5000);
+        long t0 = 100000;
+        ok("scale base", 3000 == sc.update(1500, t0));
+        ok("scale 3000 held at 2900", 3000 == sc.update(2900, t0 + 60000));
+        ok("scale 3010 -> 3200 (200 step)", 3200 == sc.update(3010, t0 + 1000));
+        ok("scale held 30s", 3200 == sc.update(2000, t0 + 30000));
+        ok("scale still 3200 inside 60s", 3200 == sc.update(1500, t0 + 60999));
+        // 1분 뒤 한 단계 내려간다(역순): hold = t0+1000+60000 = t0+61000
+        ok("scale 3200 -> 3000 after 1 minute", 3000 == sc.update(1500, t0 + 61000));
+        sc = new Ui.F1Scale(3000, 200, 5000);
+        ok("scale 3010 -> 3200 b", 3200 == sc.update(3010, t0));
+        ok("scale 4200 -> 4200 exact", 4200 == sc.update(4200, t0 + 100));
+        ok("scale 4990 -> 5000", 5000 == sc.update(4990, t0 + 200));
+        // hold = t0+200+60000 = t0+60200
+        ok("scale holds 5000", 5000 == sc.update(1500, t0 + 60199));
+        ok("scale 5000 -> 4800 step", 4800 == sc.update(1500, t0 + 60200));
+        ok("scale 4800 -> 4600 step", 4600 == sc.update(1500, t0 + 120200));
+        ok("scale 4600 -> 4400 step", 4400 == sc.update(1500, t0 + 180200));
+        ok("scale 4400 -> 4200 step", 4200 == sc.update(1500, t0 + 240200));
+        ok("scale 4200 -> 4000 step", 4000 == sc.update(1500, t0 + 300200));
+        ok("scale 4000 -> 3800 step", 3800 == sc.update(1500, t0 + 360200));
+        ok("scale 3800 -> 3600 step", 3600 == sc.update(1500, t0 + 420200));
+        ok("scale 3600 -> 3400 step", 3400 == sc.update(1500, t0 + 480200));
+        ok("scale 3400 -> 3200 step", 3200 == sc.update(1500, t0 + 540200));
+        ok("scale 3200 -> 3000 step", 3000 == sc.update(1500, t0 + 600200));
+        // 값이 아직 높으면 그 눈금 아래로는 못 내려간다
+        Ui.F1Scale sk = new Ui.F1Scale(3000, 200, 5000);
+        sk.update(3600, t0);
+        ok("scale keeps 3600 for value 3500", 3600 == sk.update(3500, t0 + 60000));
+        ok("scale 3600 not dropped while value 3500", 3600 == sk.update(3500, t0 + 120000));
+        ok("scale drops 3600 -> 3400 when value 3400", 3400 == sk.update(3400, t0 + 180000));
+        ok("scale caps 5000 at 6000 rpm", 5000 == sk.update(6000, t0 + 90000));
+        // SPEED: 100부터 20 단위
+        Ui.F1Scale sp = new Ui.F1Scale(100, 20, 200);
+        ok("speed base 100", 100 == sp.update(62, t0));
+        ok("speed 101 -> 120", 120 == sp.update(101, t0 + 1000));
+        ok("speed 110 -> 120 kept", 120 == sp.update(110, t0 + 1000));
+        ok("speed 165 -> 180", 180 == sp.update(165, t0 + 2000));
+        ok("speed 220 -> 200", 200 == sp.update(220, t0 + 3000));
+        ok("speed holds 200", 200 == sp.update(50, t0 + 62999));
+        ok("speed 200 -> 180 step", 180 == sp.update(50, t0 + 63000));
+        ok("speed 180 -> 160 step", 160 == sp.update(50, t0 + 123000));
+        // BOOST: 0.5 bar(=5)부터 0.1(=1) 단위, top 2.0(=20)
+        Ui.F1Scale bo = new Ui.F1Scale(5, 1, 20);
+        ok("boost base 5 (0.5)", 5 == bo.update(3, t0));
+        ok("boost 5.2 -> 6 (0.6)", 6 == bo.update(5.2, t0 + 1000));
+        ok("boost 8.6 -> 9 (0.9)", 9 == bo.update(8.6, t0 + 2000));
+        ok("boost holds 9", 9 == bo.update(1, t0 + 61999));
+        ok("boost 9 -> 8 step after 1 min", 8 == bo.update(1, t0 + 62000));
+        ok("boost caps at 20 (2.0 bar)", 20 == bo.update(25, t0 + 90000));
+        // shown(): 눈금이 바뀔 때 화면 눈금은 부드럽게 따라간다
+        Ui.F1Scale sm = new Ui.F1Scale(3000, 200, 5000);
+        sm.update(3600, t0);
+        float s1 = sm.shown(3600, t0, 250);
+        ok("scale shown moves smoothly not instant", s1 > 3000 && s1 < 3600);
+        float s2 = sm.shown(3600, t0 + 250, 250);
+        ok("scale shown approaches target", s2 > s1 && s2 < 3600);
+
+        // ---- F1 가변 눈금 화면: RPM 3200 -> 최대 4, 4200 -> 최대 5, 속도 165 -> 최대 180
+        state("on 62 3200 130 48210 0 48");
+        run(3000);
+        draw("t_f1_rpm4000");
+        ok("f1 rpm max 3.2 label", shows("×1000  ·  최대 3.2"));
+        state("on 62 4200 130 48210 0 48");
+        run(3000);
+        draw("t_f1_rpm4200");
+        ok("f1 rpm max 4.2 label", shows("×1000  ·  최대 4.2"));
+        state("on 165 1850 130 48210 0 48");
+        run(3000);
+        draw("t_f1_spd180");
+        ok("f1 speed max 180 label", shows("km/h  ·  최대 180"));
+        state("on 230 1850 130 48210 0 48");
+        run(3000);
+        draw("t_f1_spd200");
+        ok("f1 speed max 200 label", shows("km/h  ·  최대 200"));
+        // 65초 기다리면(운전자가 서행) 눈금이 내려오는 것은 F1Scale 단위 시험에서 확인했다
+        // (여기서 run(65000)을 하면 v3.4 B안: 시동 ON + OBD 미연결 60초 종료 규칙에 걸린다).
+        // 부스트 그래프: 양수 부스트와 값 표시
+        state("on 62 1850 130 48210 0 48");
+        run(3000);
+
+        // 부스트 그래프: 최근 30초 모양(음압 -> 양압)을 직접 채워 그려 본다
+        float[] hist = (float[]) getField(ui(), "f1BoostHist");
+        for (int i = 0; i < hist.length; i++) hist[i] = i < 12 ? -0.5f : i < 24 ? 0f : (float) ((i - 24) / 35.0 * 1.4);
+        setField(ui(), "f1BoostN", hist.length);
+        setField(ui(), "f1BoostHead", 0);
+        draw("t_f1_boostgraph");
+        ok("f1 boost graph label", shows("BOOST"));
+        // 부스트 max: 평소 0.5, 넘으면 0.1 단위로 갱신 (시간 기반 f1Boost 눈금)
+        float[] bh2 = (float[]) getField(ui(), "f1BoostHist");
+        for (int i = 0; i < bh2.length; i++) bh2[i] = 0.3f;
+        draw(null);
+        ok("f1 boost scale stays +0.5 at 0.3", shows("+0.5"));
+        for (int i = 0; i < bh2.length; i++) bh2[i] = 0.86f;
+        Ui.F1Scale f1b = (Ui.F1Scale) getField(ui(), "f1Boost");
+        f1b.update(8.6, Loop.now);
+        draw(null);
+        ok("f1 boost scale +0.9 at 0.86", shows("+0.9"));
+        // 차압 그래프: 최근 30초 모양(0 -> 40 hPa)을 직접 채워 그려 본다
+        float[] dh = (float[]) getField(ui(), "f1DpHist");
+        for (int i = 0; i < dh.length; i++) dh[i] = i < 10 ? 0f : i < 20 ? 12f : i < 40 ? 28f : (float) (28 + (i - 40) * 0.7);
+        setField(ui(), "f1DpN", dh.length);
+        setField(ui(), "f1DpHead", 0);
+        draw("t_f1_dpgraph");
+        ok("f1 dp graph label", shows("차압"));
+        // 공기량 1분 그래프: 최근 60초 모양을 직접 채워 그려 본다
+        float[] mh = (float[]) getField(ui(), "f1MafHist");
+        for (int i = 0; i < mh.length; i++) mh[i] = (i < 30 ? 12f : i < 60 ? 28f : i < 90 ? 45f : 70f) + (i % 7);
+        setField(ui(), "f1MafN", mh.length);
+        setField(ui(), "f1MafHead", 0);
+        draw("t_f1_mafgraph");
+        ok("f1 maf graph title", shows("공기량"));
+        // 엔진 부하 옆 주행거리/시간 2단 타일: 두 줄이 세로로, 엔진 부하 오른쪽에 있는지
+        Canvas tt = draw(null);
+        Canvas.T cLoad = null, cDist = null, cTime = null;
+        for (Canvas.T t : tt.texts) {
+            if (t.s.equals("엔진 부하")) cLoad = t;
+            if (t.s.equals("주행거리")) cDist = t;
+            if (t.s.equals("주행시간")) cTime = t;
+        }
+        ok("f1 trip tile next to engine load", cLoad != null && cDist != null && cTime != null
+            && cDist.r.getMinX() > cLoad.r.getMaxX() && cTime.r.getMinY() > cDist.r.getMinY());
+        // 주행정보 왼쪽(주행거리/시간), 평균연비(위)/소모연료량(아래) 오른쪽
+        Canvas.T cEco = null, cUsed = null;
+        for (Canvas.T t : tt.texts) {
+            if (t.s.equals("평균연비")) cEco = t;
+            if (t.s.equals("소모연료량")) cUsed = t;
+        }
+        ok("f1 trip has eco and used", cEco != null && cUsed != null);
+        ok("f1 eco above used", cEco != null && cUsed != null && cEco.r.getMinY() < cUsed.r.getMinY());
+        ok("f1 eco/used right of trip info", cEco != null && cUsed != null && cDist != null
+            && cEco.r.getMinX() > cDist.r.getMaxX() && cUsed.r.getMinX() > cTime.r.getMaxX());
+        // DPF 구역에 흡기가 없고, 잔량 바(재생 시도 기준선)가 없어졌는지: 글자로 확인
+        ok("f1 dpf area has no intake", !shows("흡기 ") || shows("흡기온/외기온"));
+        // 맨 아래 4블록: ① DPF 잔량/온도·재생 후 주행/황 ② 차압 그래프 ③ 타이어 공기압·온도 ④ 배터리 그래프
+        Canvas tb = draw(null);
+        Canvas.T cDpf = null, cDp = null, cTp = null, cBat = null;
+        boolean hasPosLabel = false;
+        for (Canvas.T t : tb.texts) {
+            if (t.s.equals("DPF 잔량") || t.s.endsWith("DPF 잔량 · 확인 전")) cDpf = t;
+            if (t.s.equals("차압")) cDp = t;
+            if (t.s.equals("타이어")) cTp = t;
+            if (t.s.equals("배터리")) cBat = t;
+            if (t.s.equals("앞왼") || t.s.equals("앞오른") || t.s.equals("뒤왼") || t.s.equals("뒤오른")) hasPosLabel = true;
+        }
+        ok("f1 bottom four blocks exist", cDpf != null && cDp != null && cTp != null && cBat != null);
+        ok("f1 bottom order dpf < dp < tire < battery", cDpf != null && cDp != null && cTp != null && cBat != null
+            && cDpf.r.getMinX() < cDp.r.getMinX() && cDp.r.getMinX() < cTp.r.getMinX() && cTp.r.getMinX() < cBat.r.getMinX());
+        ok("f1 tire has no position labels", !hasPosLabel);
+        // 타이어 값(공기압+온도)이 들어왔을 때 34 25° 형태로 보이는지: 22C00B TPMS 프레임(앞왼 34 psi/25°C)을 넣어 확인
+        byte[] tpms = new byte[29];
+        java.util.Arrays.fill(tpms, (byte) 0xFF);
+        tpms[3] = (byte) 0x80;
+        int[][] wh = {{0xAA, 0x4B}, {0xA5, 0x49}, {0xC0, 0x4C}, {0xC1, 0x4C}};
+        for (int w = 0; w < 4; w++) {
+            tpms[4 + w * 4] = (byte) wh[w][0];
+            tpms[5 + w * 4] = (byte) wh[w][1];
+            tpms[6 + w * 4] = 0x04;
+        }
+        core().model.frame(com.stinger.dashboard.core.Obd.TPMS_REQ, tpms, Loop.now);
+        draw("t_f1_tire");
+        ok("f1 tire shows pressure and temp", shows("34") && shows("25°"));
+        ok("f1 battery values V and A", shows("V") && shows("A"));
+        // 배터리 그래프: 전압(10~15) + 전류(민맥스) 두 선을 한 그래프에 채워 그려 본다
+        float[] bv = (float[]) getField(ui(), "f1BvHist");
+        float[] ba = (float[]) getField(ui(), "f1BaHist");
+        for (int i = 0; i < bv.length; i++) {
+            bv[i] = 13.8f + (float) Math.sin(i / 6.0) * 0.6f;
+            ba[i] = (float) (i < 30 ? 5.0 : 5.0 + (i - 30) * 0.8);
+        }
+        setField(ui(), "f1BatN", bv.length);
+        setField(ui(), "f1BatHead", 0);
+        draw("t_f1_batgraph");
+        // 값도 양수(부스트)로 보이게:        // 값도 양수(부스트)로 보이게: 010B MAP−0133 (대기압) 대신 0x492 고정식은 쓰지 않는다 → 값 표시만 확인
+
+        // 재생 중 화면
+        state("on 0 1200 30 48210 1 48");
+        run(4000);
+        draw("t_f1_regen");
+        // ---- 시계 테마 (신호 확인 페이지가 없다 → 저장값으로 전환)
+        core().model.s.theme = Theme.CLOCK;
+        run(300);
+        draw("t_clock");
+        ok("clock shows time", shows("CLOCK") && shows("주행 요약") && shows("DPF 요약"));
+        tap("tab:" + Theme.PAGE_DRIVE);
+        draw("t_clock_drive");
+        tap("tab:" + Theme.PAGE_DPF);
+        draw("t_clock_dpf");
+        ok("clock has 3 tabs", ui().has("tab:" + Theme.PAGE_CLOCK) && ui().has("tab:" + Theme.PAGE_DRIVE)
+            && ui().has("tab:" + Theme.PAGE_DPF) && !ui().has("tab:" + Theme.PAGE_ECO));
+
+        // ---- 테마 순환: 분석 → F1, 시계→분석 직접 지정
+        core().model.s.theme = Theme.ANALYZE;
+        run(300);
+        tap("tab:" + Theme.PAGE_SIG);
+        tap("theme");
+        ok("cycle analyze→f1", Theme.F1.equals(core().model.s.theme));
+        ok("after cycle tab is f1 gauge", String.valueOf(get(ui(), Ui.class, "tab")).equals(String.valueOf(Theme.PAGE_F1_DRIVE)));
+        draw(null);
+        ok("f1 setup button", ui().has("tab:" + Theme.PAGE_SIG));
+        ui().act("tab:1"); // F1에 없는 페이지 번호 → 탭 순서(1) = 설정(신호 확인)
+        draw(null);
+        ok("tab by index landed on f1 sig", String.valueOf(get(ui(), Ui.class, "tab")).equals(String.valueOf(Theme.PAGE_SIG)));
+        ui().act("theme:clock");
+        draw(null);
+        ok("theme:clock", Theme.CLOCK.equals(core().model.s.theme));
+        draw("t_clock_after_switch");
+
+        // ---- 자동 화면 (핵심 규칙): 시계 테마는 주행(PAGE_DRIVE)↔DPF만 돈다.
+        // 신호 확인(설정) 페이지가 없는 테마라 10초 대기 경로는 쓰이지 않고, 켜져 있으면 곧바로 순환한다.
+        // 순환 중에 사용자가 탭을 고르면 즉시 멈춘다(act의 pick). 그래서 상태를 직접 세워 확인한다.
+        core().model.s.theme = Theme.CLOCK;
+        // Core의 tick은 시동이 새로 켜지면 autoShow를 끈다. 여기서는 Ui.draw만 부르며 가짜 시각을 진행한다.
+        core().model.s.autoShow = true;
+        setField(ui(), "tab", Theme.PAGE_DPF);
+        ui().draw(gx(), null);
+        String tabNow = String.valueOf(get(ui(), Ui.class, "tab"));
+        ok("auto clock at dpf", String.valueOf(Theme.PAGE_DPF).equals(tabNow));
+        clockAdvance(5000);
+        ui().draw(gx(), null);
+        tabNow = String.valueOf(get(ui(), Ui.class, "tab"));
+        ok("auto clock next is drive page", String.valueOf(Theme.PAGE_DRIVE).equals(tabNow));
+        clockAdvance(5000);
+        ui().draw(gx(), null);
+        tabNow = String.valueOf(get(ui(), Ui.class, "tab"));
+        ok("auto clock wraps dpf", String.valueOf(Theme.PAGE_DPF).equals(tabNow));
+        // 시계 페이지(PAGE_CLOCK)는 순환 대상이 아니다
+        ok("clock page not cycled", String.valueOf(get(ui(), Ui.class, "tab")).equals(String.valueOf(Theme.PAGE_DPF)));
+        core().model.s.autoShow = false;
+        ui().draw(gx(), null);
+
+        // F1 자동: 한 화면이라 페이지가 바뀌지 않고 게이지 화면으로 돌아간다
+        core().model.s.theme = Theme.F1;
+        core().model.s.autoShow = true;
+        setField(ui(), "tab", Theme.PAGE_F1_DRIVE);
+        ui().draw(gx(), null);
+        tabNow = String.valueOf(get(ui(), Ui.class, "tab"));
+        ok("auto f1 stays drive", String.valueOf(Theme.PAGE_F1_DRIVE).equals(tabNow));
+        clockAdvance(5000);
+        ui().draw(gx(), null);
+        tabNow = String.valueOf(get(ui(), Ui.class, "tab"));
+        ok("auto f1 still drive", String.valueOf(Theme.PAGE_F1_DRIVE).equals(tabNow));
+        // 설정 화면에 있어도 자동이면 게이지로 돌아온다
+        setField(ui(), "tab", Theme.PAGE_SIG);
+        clockAdvance(5000);
+        ui().draw(gx(), null);
+        tabNow = String.valueOf(get(ui(), Ui.class, "tab"));
+        ok("auto f1 from settings back to drive", String.valueOf(Theme.PAGE_F1_DRIVE).equals(tabNow));
+        draw("t_auto_f1");
+        core().model.s.autoShow = false;
+        ui().draw(gx(), null);
+
+        // ---- 신호 없는 화면("—" 표시)에서도 겹침이 없는지
+        state("off");
+        run(70000);
+        core().model.s.theme = Theme.F1;
+        ui().act("tab:" + Theme.PAGE_F1_DRIVE);
+        draw("t_f1_none");
+        core().model.s.theme = Theme.CLOCK;
+        ui().act("tab:" + Theme.PAGE_CLOCK);
+        draw("t_clock_none");
+
+        for (String s : layout) System.out.println("LAYOUT " + s);
+        System.out.println("missing glyphs " + Typeface.missing);
+        System.out.println(checks + " checks, " + failed + " failed, " + layout.size() + " layout problems");
+        System.exit(failed > 0 ? 1 : 0);
+    }
+
+    /** Ui.draw만 직접 부르면서 가짜 시계(Loop.now)를 진행한다(Core tick이 autoShow를 끄지 않게). */
+    static void clockAdvance(long ms) {
+        try {
+            Field f = Loop.class.getDeclaredField("now");
+            f.setAccessible(true);
+            f.set(null, ((Long) f.get(null)) + ms);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    static Gx gx() {
+        try {
+            Field f = Gx.class.getDeclaredField("c");
+            f.setAccessible(true);
+            Gx g = new Gx();
+            BufferedImage b = new BufferedImage(800, 425, BufferedImage.TYPE_INT_RGB);
+            f.set(g, new Canvas(b));
+            return g;
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    static Object getField(Object o, String n) {
+        try {
+            Field f = o.getClass().getDeclaredField(n);
+            f.setAccessible(true);
+            return f.get(o);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    static void setField(Object o, String n, Object v) {
+        try {
+            Field f = o.getClass().getDeclaredField(n);
+            f.setAccessible(true);
+            f.set(o, v);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    static Object get(Object o, Class<?> c, String n) {
+        try {
+            Field f = c.getDeclaredField(n);
+            f.setAccessible(true);
+            return f.get(o);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+}

@@ -14,6 +14,9 @@ public class Canvas {
     public void drawRect(RectF r, Paint p) { d(new Rectangle2D.Float(r.left, r.top, r.right - r.left, r.bottom - r.top), p); }
     public void drawRoundRect(RectF r, float a, float b, Paint p) { d(new RoundRectangle2D.Float(r.left, r.top, r.right - r.left, r.bottom - r.top, a * 2, b * 2), p); }
     public void drawPath(Path a, Paint p) { d(a.p, p); }
+    public void clipPath(Path a) {}
+    public void drawColor(int c) { g.setColor(new Color(c, true)); g.fillRect(0, 0, 10000, 10000); }
+    public void drawBitmap(Bitmap b, RectF src, RectF dst, Paint p) {}
     public void drawText(String s, float x, float y, Paint p) {
         g.setColor(new Color(p.col, true)); p.each(s, x, y, g); if (p.box == null) return;
         T t = new T(); t.s = s; t.r = g.getTransform().createTransformedShape(p.box).getBounds2D(); texts.add(t);
