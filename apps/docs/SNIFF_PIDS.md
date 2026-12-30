@@ -13,9 +13,11 @@
 - **UI 표시 / 페이지 열**: `메인`은 주행·DPF·에코·타이어·배터리 4개 화면 중 하나 이상에 값이 표시된다는 뜻이고, `신호 확인만`은 `신호 확인` 탭에만 표시된다는 뜻이다. 페이지 열에는 메인 화면 이름을 적었으며, 신호 확인만인 항목은 그룹 이름을 적었다. **모든 52개 항목은 `신호 확인` 탭의 해당 그룹에도 표시된다.**
 - 기호: ✅ 표시 · ⚠️ 조건부/대체 출처(또는 추정) · ❌ 안 옴(빈칸) · — 해당 없음/이 차에서 항상 무효
 - **바이트 인덱스 기준(최우선)**: 이 문서의 모든 `d[n]`은 ISO-TP 재조립 후 선언된 유효 길이만 남기고(UDS 양성 응답 `62 DID_H DID_L` 3바이트 제거, ISO-TP PCI·패딩 제외 / 표준 PID 양성 응답 `41 PID` 2바이트 제거) 남은 데이터의 첫 바이트를 `d[0]`으로 한다. 일반 CAN(`0x492`·`0x316` 등)은 CAN 데이터 필드의 첫 바이트를 `d[0]`으로 한다. Negative 응답(`7F`), 타임아웃, 재조립 실패·잘린 응답은 값으로 쓰지 않는다.
-- **외부 인덱스 변환 확인**: OBDb signalset의 `bix`(비트 인덱스)는 `bix/8 = d[n]`이고 `len`은 비트 길이임을 `Kia-Stinger`·`Kia-K5`·`Hyundai-i30`·`Kia-Sportage` `signalsets/v3/default.json`과 실차 로그로 대조했다. 예: `STINGER_DPF_SOOT_MASS` bix 56 → ED94 d[7], `K5_BOOST_P` bix 200 → ED01 d[25], `K5_FUEL_P` bix 40 → ED01 d[5], `STINGER_EXH_T_2_UP_DPF` bix 304 → ED03 d[38], `STINGER_EOT` bix 272 → E001 d[34]. `bix`가 생략된 `STINGER_DPF_TOT_SULFUR_MASS` (bix 생략=0 → d[0:2])는 기본 bit 0 = ED29 d[0:2]로 보고 실차 원문 `62 ED 29 07 D2 ...`의 `ED29 d[0:2]=0x07D2`(2002)를 확인했다. 과거 문서의 외부 자료 바이트 표기는 모두 이 `d[n]`과 같은 자리임을 확인해 아래 표기를 `bix`→`d[n]`으로 정리했다.
+- **외부 인덱스 변환 확인**: OBDb signalset의 `bix`(비트 인덱스)는 `bix/8 = d[n]`이고 `len`은 비트 길이임을 `Kia-Stinger`·`Kia-K5`·`Hyundai-i30`·`Kia-Sportage` `signalsets/v3/default.json`과 실차 로그로 대조했다. 예: `STINGER_DPF_SOOT_MASS` bix 56 → ED94 d[7], `K5_BOOST_P` bix 200 → ED01 d[25], `K5_FUEL_P` bix 40 → ED01 d[5], `STINGER_EXH_T_2_UP_DPF` bix 304 → ED03 d[38], `STINGER_EOT` bix 272 → E001 d[34]. `bix`가 생략된 OBDb `STINGER_DPF_TOT_SULFUR_MASS`는 OBDb 코드 기본값 0(`json_formatter.py`의 `fmt.get("bix", 0)`)에 따라 ED29 d[0:2]로 보고 실차 원문 `62 ED 29 07 D2 ...`의 `ED29 d[0:2]=0x07D2`(2002)를 확인했다. 과거 문서의 외부 자료 바이트 표기는 모두 이 `d[n]`과 같은 자리임을 확인해 아래 표기를 `bix`→`d[n]`으로 정리했다.
 - **ISO-TP 재조립 감사(12-29·30 `sig_*.csv` 21개, 정상 양성 응답만)**: 앱 `Elm.parse`와 분석 스크립트는 선언 길이만큼 자른 뒤 헤더를 제거한다. 재조립 길이는 모두 선언값과 일치했다: ED01 7E8 37B→d 34B(3506건), ED05 7E8 36B→33B(979), ED94 7E8 11B→8B(342), E0F1 7E8 43B→40B(648), ED03 7E8 67B→64B(343), ED27 7E8 45B→42B(234), ED29 7E8 15B→12B(215), 2201A0 7E9 42B→39B(1638), 22B002 7CE 15B→12B(799), 0105 7E8 3B→1B(20), 010C 7E8 4B→2B(25), 0178 7E8 7B→5B(13). 괄호 안은 `62 DID`/`41 PID` 제거 후 데이터 길이다.
-- **ED94 재조립 예(12-29 15:54:56, 7E8)**: `[헤더 제거 완료 | 총 8바이트]`
+- **ED94 재조립 예(12-29 15:54:56, 7E8)**:
+
+[헤더 제거 완료 | 총 8바이트]
 
 | 인덱스 | Hex | Decimal |
 |---|---|---|
